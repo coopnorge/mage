@@ -3,12 +3,16 @@ package devtool
 import (
 	"fmt"
 	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/coopnorge/mage/internal/core"
 	"github.com/hashicorp/go-version"
 	"github.com/magefile/mage/sh"
 )
+
+const helmDockerOutputDir = "/output"
 
 // Helm holds the devtool for helm
 type Helm struct{}
@@ -68,10 +72,19 @@ func (helm Helm) runInDocker(env map[string]string, workdir string, args ...stri
 		return "", "", err
 	}
 
+	absWorkdir, err := filepath.Abs(workdir)
+	if err != nil {
+		return "", "", err
+	}
+
+	helmArgs := helm.addDefautsArgs(args...)
+	outputMountArgs, helmArgs := helmOutputDirMount(absWorkdir, helmArgs)
+
 	dockerArgs := []string{
-		"--volume", fmt.Sprintf("%s:/app", workdir), // Mount the source code
+		"--volume", fmt.Sprintf("%s:/app", absWorkdir), // Mount the source code
 		"--workdir", "/app", // set workdir to where we want to run
 	}
+	dockerArgs = append(dockerArgs, outputMountArgs...)
 
 	if env == nil {
 		env = map[string]string{}
@@ -86,12 +99,62 @@ func (helm Helm) runInDocker(env map[string]string, workdir string, args ...stri
 	}
 	runArgs = append(runArgs, dockerArgs...)
 	runArgs = append(runArgs, devtool.image)
-	runArgs = append(runArgs, helm.addDefautsArgs(args...)...)
+	runArgs = append(runArgs, helmArgs...)
 
 	outs := setupStdOutErr(false)
 	_, err = sh.Exec(env, outs.StdOut, outs.StdErr, "docker", runArgs...)
 
 	return outs.printOut(), outs.printErr(), err
+}
+
+// helmOutputDirMount checks helm args for --output-dir, mounts the resolved
+// host directory into the container at /output when it exists, and rewrites
+// the flag value to /output so rendered files persist on the host.
+func helmOutputDirMount(workdir string, args []string) ([]string, []string) {
+	rewritten := slices.Clone(args)
+	flagIdx := -1
+	var rawDir string
+	equalsForm := false
+
+	for i := 0; i < len(rewritten); i++ {
+		arg := rewritten[i]
+		if arg == "--" {
+			break
+		}
+		if arg == "--output-dir" && i+1 < len(rewritten) {
+			flagIdx = i + 1
+			rawDir = rewritten[i+1]
+			equalsForm = false
+			i++
+		} else if dir, ok := strings.CutPrefix(arg, "--output-dir="); ok {
+			flagIdx = i
+			rawDir = dir
+			equalsForm = true
+		}
+	}
+
+	if flagIdx == -1 || rawDir == "" {
+		return nil, rewritten
+	}
+
+	hostDir := rawDir
+	if !filepath.IsAbs(hostDir) {
+		hostDir = filepath.Join(workdir, hostDir)
+	}
+	hostDir = filepath.Clean(hostDir)
+
+	info, err := os.Stat(hostDir)
+	if err != nil || !info.IsDir() {
+		return nil, rewritten
+	}
+
+	if equalsForm {
+		rewritten[flagIdx] = "--output-dir=" + helmDockerOutputDir
+	} else {
+		rewritten[flagIdx] = helmDockerOutputDir
+	}
+
+	return []string{"--volume", fmt.Sprintf("%s:%s", hostDir, helmDockerOutputDir)}, rewritten
 }
 
 func (helm Helm) addDefautsArgs(args ...string) []string {
