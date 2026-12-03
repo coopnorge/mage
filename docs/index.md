@@ -107,6 +107,69 @@ import (
 - [ ] TechDocs CI
 - [ ] Security Scanning
 
+## Composing your own setup
+
+Instead of a bundle you can import individual namespaces and compose your own
+`magefiles/magefile.go`. The following packages are available:
+
+| Package                                             | Targets                                               |
+| --------------------------------------------------- | ----------------------------------------------------- |
+| `github.com/coopnorge/mage/targets/cataloginfo`     | `catalogInfo:validate`, `catalogInfo:changes`         |
+| `github.com/coopnorge/mage/targets/policybotconfig` | `policyBotConfig:validate`, `policyBotConfig:changes` |
+| `github.com/coopnorge/mage/targets/pallets`         | `pallets:validate`, `pallets:changes`                 |
+
+```go
+package main
+
+import (
+	//mage:import
+	_ "github.com/coopnorge/mage/targets/cataloginfo"
+	//mage:import
+	_ "github.com/coopnorge/mage/targets/pallets"
+	//mage:import
+	_ "github.com/coopnorge/mage/targets/policybotconfig"
+)
+```
+
+The bundles, such as `goapp` and `golib`, already define these targets.
+Importing one of these packages together with a bundle fails with an error like
+`"cataloginfo:validate" target has multiple definitions`. Give one of the
+imports an alias to avoid this. The aliased targets get the alias as prefix:
+
+```go
+	//mage:import golib
+	_ "github.com/coopnorge/mage/targets/golib"
+	//mage:import
+	_ "github.com/coopnorge/mage/targets/cataloginfo"
+```
+
+### Validating Pallets in a repository without a bundle
+
+`goapp`, `golib`, `infrastructurerepo` and `terraformmodule` include
+`pallets:validate` and `pallets:changes`. A repository that uses none of these,
+for example a .NET repository, can still validate its `.pallet` files with a
+`magefiles/magefile.go` that only imports the Pallets package:
+
+```go
+//go:build mage
+
+package main
+
+import (
+	//mage:import
+	_ "github.com/coopnorge/mage/targets/pallets"
+)
+```
+
+The repository also needs a `go.mod` with `github.com/coopnorge/mage` and
+`github.com/magefile/mage` as dependencies, for example by running
+`go get -tool github.com/magefile/mage`. See `magefiles/magefile.go` in
+`coopnorge/services-interfaces` for a working example.
+
+Validation checks the `.yaml` and `.yml` files directly in `.pallet` and fetches
+the schemas from `coopnorge/kubernetes-schemas` on GitHub, so it needs network
+access. Files in subdirectories of `.pallet` are not checked.
+
 ## Run CI
 
 ```console
@@ -231,6 +294,12 @@ mage:
     packages: read
   secrets: inherit
 ```
+
+## Catalog info owners
+
+`catalogInfo:validate` requires every System, Component and Resource in
+`catalog-info*.yaml` to have the same owner. Each API may have its own owner.
+Every owner, including each API owner, must be a GitHub team in `coopnorge`.
 
 ## Updating OCI tags after build
 
