@@ -139,6 +139,7 @@ jobs:
           api_key: ${{ secrets.DATADOG_API_KEY }}
           site: ${{ inputs.datadog-site }}
           files: ./var
+          flags: mage-goapp
 
   go-build:
     name: Go build
