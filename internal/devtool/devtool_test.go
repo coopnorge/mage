@@ -31,6 +31,8 @@ func TestVersionInRange(t *testing.T) {
 		{name: "next major with v prefix", devtoolVer: "3.22.1", currentVer: "v4.3.2", minorOffset: 5, wantErr: true},
 		{name: "next major prerelease", devtoolVer: "3.22.1", currentVer: "4.0.0-rc.1", minorOffset: 5, wantErr: true},
 		{name: "previous major", devtoolVer: "3.22.1", currentVer: "2.99.0", minorOffset: 5, wantErr: true},
+		{name: "offset larger than minor", devtoolVer: "4.3.2", currentVer: "4.0.0", minorOffset: 5, wantErr: false},
+		{name: "offset larger than minor, previous major", devtoolVer: "4.3.2", currentVer: "3.22.1", minorOffset: 5, wantErr: true},
 		{name: "zero offset older minor", devtoolVer: "1.25.5", currentVer: "1.24.9", minorOffset: 0, wantErr: true},
 		{name: "zero offset next major", devtoolVer: "1.25.5", currentVer: "2.0.0", minorOffset: 0, wantErr: true},
 		{name: "major zero below range", devtoolVer: "0.7.0", currentVer: "0.5.0", minorOffset: 1, wantErr: true},
