@@ -139,6 +139,8 @@ jobs:
           api_key: ${{ secrets.DATADOG_API_KEY }}
           site: ${{ inputs.datadog-site }}
           files: ./var
+          # Flags are required for Datadog carryforward, which lets consumers
+          # reuse this report from an ancestor commit when it isn't uploaded.
           flags: mage-goapp
 
   go-build:
