@@ -1,4 +1,4 @@
-FROM alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS downloader
+FROM alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc AS downloader
 
 RUN apk add --no-cache curl tar
 
@@ -9,7 +9,7 @@ ARG RELEASE_URL="https://github.com/homeport/dyff/releases/download/v${DYFF_VERS
 WORKDIR /tmp
 RUN curl -L ${RELEASE_URL} | tar -xz
 
-FROM alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
+FROM alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
 COPY --from=downloader /tmp/dyff /usr/local/bin/dyff
 ENTRYPOINT ["dyff"]
 
