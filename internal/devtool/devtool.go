@@ -139,7 +139,8 @@ func isCommandAvailable(name string) bool {
 // versionInRange checks that current is at least devtool's minor minus
 // minorOffset and within the same major version as devtool.
 func versionInRange(devtool, current *version.Version, minorOffset int) error {
-	constraintString := fmt.Sprintf(">= %d.%d, < %d", devtool.Segments()[0], devtool.Segments()[1]-minorOffset, devtool.Segments()[0]+1)
+	minMinor := max(devtool.Segments()[1]-minorOffset, 0)
+	constraintString := fmt.Sprintf(">= %d.%d, < %d", devtool.Segments()[0], minMinor, devtool.Segments()[0]+1)
 	constraint, err := version.NewConstraint(constraintString)
 	if err != nil {
 		return err
