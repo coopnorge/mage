@@ -84,6 +84,10 @@ on:
         type: boolean
         default: true
         description: If set to false, disable the Go module/build cache for the Go Build job.
+      skip-kube-score:
+        type: boolean
+        default: false
+        description: Skip kube-score checks during Kubernetes validation.
 
     outputs:
       oci-images:
@@ -232,6 +236,8 @@ jobs:
     needs: ["detect-changes"]
     if: ${{  needs.detect-changes.outputs.kubernetes == 'true'  }}
     uses: ./.github/workflows/reusable-kubernetes.yaml
+    with:
+      skip-kube-score: ${{ inputs.skip-kube-score }}
     permissions:
       contents: read
       pull-requests: write
