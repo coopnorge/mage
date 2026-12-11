@@ -3,7 +3,11 @@ concurrency:
   cancel-in-progress: true
 on:
   workflow_call:
-    inputs: {}
+    inputs:
+      skip-kube-score:
+        type: boolean
+        default: false
+        description: Skip kube-score checks during Kubernetes validation.
     secrets: {}
 
 jobs:
@@ -33,6 +37,8 @@ jobs:
       - name: Kubernetes validation
         id: validate
         run: coop-mage k8s:validate
+        env:
+          SKIP_KUBE_SCORE: ${{ inputs.skip-kube-score }}
 
       - name: Kubernetes diff
         id: diff

@@ -165,6 +165,41 @@ func TestKubeScore(t *testing.T) {
 	}
 }
 
+func TestSkipKubeScore(t *testing.T) {
+	t.Run("SkipKubeScore env parsing", func(t *testing.T) {
+		tests := []struct {
+			name  string
+			value string
+			want  bool
+		}{
+			{name: "unset or empty", value: "", want: false},
+			{name: "false", value: "false", want: false},
+			{name: "zero", value: "0", want: false},
+			{name: "invalid", value: "not-a-bool", want: false},
+			{name: "true", value: "true", want: true},
+			{name: "one", value: "1", want: true},
+			{name: "TRUE", value: "TRUE", want: true},
+		}
+
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Setenv(SkipKubeScoreEnv, tt.value)
+				assert.Equal(t, tt.want, SkipKubeScore())
+			})
+		}
+	})
+
+	t.Run("ValidateWithKubeScore skips failing chart when enabled", func(t *testing.T) {
+		t.Setenv(SkipKubeScoreEnv, "true")
+		chart := HelmChart{
+			env:        "production",
+			path:       "internal/kubernetes/testdata/repo/infrastructure/kubernetes/helm/charts/chartc",
+			valueFiles: []string{"values.yaml", "inject-fail.yaml"},
+		}
+		assert.NoError(t, ValidateWithKubeScore(chart))
+	})
+}
+
 func TestTemplateRender(t *testing.T) {
 	tests := []struct {
 		name    string

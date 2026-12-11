@@ -21,6 +21,10 @@ on:
         type: string
         default: ""
         description: If set, install this version of OpenTofu and set USE_TOFU=true so mage uses the tofu devtool instead of terraform.
+      skip-kube-score:
+        type: boolean
+        default: false
+        description: Skip kube-score checks during Kubernetes validation.
 
 jobs:
   detect-changes:
@@ -124,6 +128,8 @@ jobs:
     needs: ["detect-changes"]
     if: ${{  needs.detect-changes.outputs.kubernetes == 'true'  }}
     uses: ./.github/workflows/reusable-kubernetes.yaml
+    with:
+      skip-kube-score: ${{ inputs.skip-kube-score }}
     permissions:
       contents: read
       pull-requests: write

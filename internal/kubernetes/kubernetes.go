@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"text/template"
 	"unicode/utf8"
@@ -18,6 +19,10 @@ import (
 	"github.com/coopnorge/mage/internal/git"
 	"github.com/coopnorge/mage/internal/github"
 )
+
+// SkipKubeScoreEnv is the environment variable that skips kube-score checks
+// when set to a truthy boolean value (for example "true" or "1").
+const SkipKubeScoreEnv = "SKIP_KUBE_SCORE"
 
 var (
 	helm        devtool.Helm
@@ -353,8 +358,19 @@ func ValidateWithKubeConform(chart HelmChart) error {
 	return err
 }
 
+// SkipKubeScore reports whether kube-score validation should be skipped.
+// It is opt-in via the environment variable [SkipKubeScoreEnv].
+func SkipKubeScore() bool {
+	skip, err := strconv.ParseBool(os.Getenv(SkipKubeScoreEnv))
+	return err == nil && skip
+}
+
 // ValidateWithKubeScore will run kube-score validation on a supplied HelmChart
 func ValidateWithKubeScore(chart HelmChart) error {
+	if SkipKubeScore() {
+		fmt.Printf("Skipping kube-score for %s %s because %s is enabled\n", filepath.Base(chart.path), chart.env, SkipKubeScoreEnv)
+		return nil
+	}
 	dest, cleanup, err := core.MkdirTemp()
 	defer cleanup()
 	if err != nil {
