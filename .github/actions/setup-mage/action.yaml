@@ -26,8 +26,19 @@ runs:
         path: ${{ runner.temp }}/bin/coop-mage
         key: coop-mage-bin-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('magefiles/**', 'magefile.go', 'go.mod', 'go.sum') }}
 
-    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+    - name: Check if repository is already checked out
+      id: check-git
       if: steps.mage-cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        if [ -e .git ]; then
+          echo "exists=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "exists=false" >> "$GITHUB_OUTPUT"
+        fi
+
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      if: steps.mage-cache.outputs.cache-hit != 'true' && steps.check-git.outputs.exists != 'true'
 
     - name: Set up Go
       if: steps.mage-cache.outputs.cache-hit != 'true'
