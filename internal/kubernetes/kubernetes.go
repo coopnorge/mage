@@ -283,7 +283,7 @@ func FindHelmCharts(base string) ([]HelmChart, error) {
 			return nil
 		}
 		directories = append(directories, workDir)
-		return nil
+		return filepath.SkipDir
 	})
 	if err != nil {
 		return nil, err
@@ -292,6 +292,16 @@ func FindHelmCharts(base string) ([]HelmChart, error) {
 		envs, err := detectHelmEnvironments(dir)
 		if err != nil {
 			return charts, err
+		}
+		if len(envs) == 0 {
+			if core.FileExists(filepath.Join(dir, "values.yaml")) {
+				charts = append(charts, HelmChart{
+					path:       dir,
+					env:        "default",
+					valueFiles: []string{"values.yaml"},
+				})
+			}
+			continue
 		}
 		for _, env := range envs {
 			valueFiles, err := findHelmValues(dir, env)
