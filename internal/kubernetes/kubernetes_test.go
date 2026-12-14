@@ -275,7 +275,7 @@ func TestRenderHelmChart(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			dir, cleanup, err := core.MkdirTemp()
 			assert.NoError(t, err, "failed to create temp dir %s", err)
-			assert.NoError(t, RenderTemplates(tt.chart, dir, false), "failed to render template")
+			assert.NoError(t, RenderTemplates(t.Context(), tt.chart, dir, false), "failed to render template")
 			assert.NoError(t, sh.RunV("git", "--no-pager", "diff", "--no-index", dir, "testdata/ref-data/chart-a-staging/"))
 			t.Cleanup(cleanup)
 		})
@@ -310,7 +310,7 @@ func TestKubeConform(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := ValidateWithKubeConform(tt.chart)
+			err := ValidateWithKubeConform(t.Context(), tt.chart)
 			if tt.wantErr {
 				assert.Error(t, err, tt.name)
 			} else {
@@ -357,7 +357,7 @@ func TestKubeScore(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := ValidateWithKubeScore(tt.chart)
+			err := ValidateWithKubeScore(t.Context(), tt.chart)
 			if tt.wantErr {
 				assert.Error(t, err, tt.name)
 			} else {
@@ -398,7 +398,7 @@ func TestSkipKubeScore(t *testing.T) {
 			path:       "internal/kubernetes/testdata/repo/infrastructure/kubernetes/helm/charts/chartc",
 			valueFiles: []string{"values.yaml", "inject-fail.yaml"},
 		}
-		assert.NoError(t, ValidateWithKubeScore(chart))
+		assert.NoError(t, ValidateWithKubeScore(t.Context(), chart))
 	})
 }
 

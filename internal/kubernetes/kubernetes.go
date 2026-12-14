@@ -53,7 +53,7 @@ func isHelmChart(p string, d fs.DirEntry) bool {
 // When third argument is set to true it will try to render even if some
 // files are not there. This is used when rendering a template which is in
 // unknown state
-func RenderTemplates(chart HelmChart, dest string, try bool) error {
+func RenderTemplates(ctx context.Context, chart HelmChart, dest string, try bool) error {
 	if try {
 		// if the chart does not exist it will just return an empty dir, which
 		// we can diff against
@@ -74,7 +74,7 @@ func RenderTemplates(chart HelmChart, dest string, try bool) error {
 		valueFilesFlags = append(valueFilesFlags, "--values")
 		valueFilesFlags = append(valueFilesFlags, file)
 	}
-	caps, err := loadClusterCapabilities(context.Background())
+	caps, err := loadClusterCapabilities(ctx)
 	if err != nil {
 		return fmt.Errorf("loading cluster capabilities for Helm rendering: %w", err)
 	}
@@ -142,7 +142,7 @@ func depStatusOK(input string) bool {
 
 // DiffTemplates will create a diff of the rendered templates of a helmchart
 // compared to the main branch
-func DiffTemplates(chart HelmChart) error {
+func DiffTemplates(ctx context.Context, chart HelmChart) error {
 	// dyff between a/helloworld/charts/app/templates/ b/helloworld/charts/app/templates/ -o github
 
 	diffDir, cleanupDiffDir, err := core.MkdirTemp()
@@ -153,7 +153,7 @@ func DiffTemplates(chart HelmChart) error {
 	branchFilename := fmt.Sprintf("branch-%s-%s.yaml", filepath.Base(chart.path), chart.env)
 	mainFilename := fmt.Sprintf("main-%s-%s.yaml", filepath.Base(chart.path), chart.env)
 
-	err = RenderTemplates(chart, filepath.Join(diffDir, branchFilename), false)
+	err = RenderTemplates(ctx, chart, filepath.Join(diffDir, branchFilename), false)
 	if err != nil {
 		return err
 	}
@@ -170,7 +170,7 @@ func DiffTemplates(chart HelmChart) error {
 		valueFiles: chart.valueFiles,
 	}
 
-	err = RenderTemplates(mainChart, filepath.Join(diffDir, mainFilename), true)
+	err = RenderTemplates(ctx, mainChart, filepath.Join(diffDir, mainFilename), true)
 	if err != nil {
 		return err
 	}
@@ -344,13 +344,13 @@ func ListHelmCharts(charts []HelmChart) {
 
 // ValidateWithKubeConform will run kubeconform validation on a supplied
 // HelmChart
-func ValidateWithKubeConform(chart HelmChart) error {
+func ValidateWithKubeConform(ctx context.Context, chart HelmChart) error {
 	dest, cleanup, err := core.MkdirTemp()
 	defer cleanup()
 	if err != nil {
 		return err
 	}
-	err = RenderTemplates(chart, dest, false)
+	err = RenderTemplates(ctx, chart, dest, false)
 	if err != nil {
 		return err
 	}
@@ -380,7 +380,7 @@ func SkipKubeScore() bool {
 }
 
 // ValidateWithKubeScore will run kube-score validation on a supplied HelmChart
-func ValidateWithKubeScore(chart HelmChart) error {
+func ValidateWithKubeScore(ctx context.Context, chart HelmChart) error {
 	if SkipKubeScore() {
 		fmt.Printf("Skipping kube-score for %s %s because %s is enabled\n", filepath.Base(chart.path), chart.env, SkipKubeScoreEnv)
 		return nil
@@ -390,7 +390,7 @@ func ValidateWithKubeScore(chart HelmChart) error {
 	if err != nil {
 		return err
 	}
-	err = RenderTemplates(chart, dest, false)
+	err = RenderTemplates(ctx, chart, dest, false)
 	if err != nil {
 		return err
 	}

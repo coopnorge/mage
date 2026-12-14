@@ -34,31 +34,31 @@ func Validate(ctx context.Context) error {
 	return nil
 }
 
-func render(_ context.Context, chart kubernetes.HelmChart) error {
+func render(ctx context.Context, chart kubernetes.HelmChart) error {
 	dest, cleanup, err := core.MkdirTemp()
 	defer cleanup()
 	if err != nil {
 		return err
 	}
-	return kubernetes.RenderTemplates(chart, dest, false)
+	return kubernetes.RenderTemplates(ctx, chart, dest, false)
 }
 
-func kubeconform(_ context.Context, chart kubernetes.HelmChart) error {
-	return kubernetes.ValidateWithKubeConform(chart)
+func kubeconform(ctx context.Context, chart kubernetes.HelmChart) error {
+	return kubernetes.ValidateWithKubeConform(ctx, chart)
 }
 
-func kubescore(_ context.Context, chart kubernetes.HelmChart) error {
-	return kubernetes.ValidateWithKubeScore(chart)
+func kubescore(ctx context.Context, chart kubernetes.HelmChart) error {
+	return kubernetes.ValidateWithKubeScore(ctx, chart)
 }
 
 // Diff runs a diff for all the helm charts compared to the manin brdnch
-func Diff(_ context.Context) error {
+func Diff(ctx context.Context) error {
 	charts, err := kubernetes.FindHelmCharts(".")
 	if err != nil {
 		return err
 	}
 	for _, chart := range charts {
-		err = kubernetes.DiffTemplates(chart)
+		err = kubernetes.DiffTemplates(ctx, chart)
 		if err != nil {
 			return err
 		}

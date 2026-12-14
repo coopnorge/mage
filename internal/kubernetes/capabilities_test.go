@@ -1,7 +1,6 @@
 package kubernetes
 
 import (
-	"context"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -91,9 +90,9 @@ func TestLoadClusterCapabilitiesCachingAndErrors(t *testing.T) {
 
 	t.Setenv(CapabilitiesURLEnv, srv.URL)
 
-	first, err := loadClusterCapabilities(context.Background())
+	first, err := loadClusterCapabilities(t.Context())
 	require.NoError(t, err)
-	second, err := loadClusterCapabilities(context.Background())
+	second, err := loadClusterCapabilities(t.Context())
 	require.NoError(t, err)
 
 	assert.Equal(t, first, second)
@@ -106,7 +105,7 @@ func TestLoadClusterCapabilitiesCachingAndErrors(t *testing.T) {
 	defer errSrv.Close()
 
 	t.Setenv(CapabilitiesURLEnv, errSrv.URL)
-	_, err = loadClusterCapabilities(context.Background())
+	_, err = loadClusterCapabilities(t.Context())
 	assert.Error(t, err)
 }
 
@@ -155,7 +154,7 @@ data:
 	))
 
 	outFile := filepath.Join(t.TempDir(), "rendered.yaml")
-	err := RenderTemplates(HelmChart{
+	err := RenderTemplates(t.Context(), HelmChart{
 		path:       chartDir,
 		env:        "management-prod",
 		valueFiles: []string{"values.yaml"},
