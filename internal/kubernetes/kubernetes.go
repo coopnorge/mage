@@ -4,6 +4,7 @@ package kubernetes
 import (
 	"bytes"
 	"cmp"
+	"context"
 	"fmt"
 	"io/fs"
 	"os"
@@ -73,8 +74,14 @@ func RenderTemplates(chart HelmChart, dest string, try bool) error {
 		valueFilesFlags = append(valueFilesFlags, "--values")
 		valueFilesFlags = append(valueFilesFlags, file)
 	}
+	caps, err := loadClusterCapabilities(context.Background())
+	if err != nil {
+		return fmt.Errorf("loading cluster capabilities for Helm rendering: %w", err)
+	}
+
 	args := []string{}
 	args = append(args, "template")
+	args = append(args, helmCapabilityFlags(caps.ForEnv(chart.env))...)
 	args = append(args, valueFilesFlags...)
 	if filepath.Ext(dest) == "" {
 		args = append(args, "--output-dir")
@@ -349,7 +356,7 @@ func ValidateWithKubeConform(chart HelmChart) error {
 	}
 	args := []string{
 		"-schema-location", "default",
-		"--schema-location", "https://raw.githubusercontent.com/coopnorge/kubernetes-schemas/main/api-platform/{{ .ResourceKind }}{{ .KindSuffix }}.json",
+		"--schema-location", defaultSchemaLocationTemplate,
 	}
 	files, err := core.ListFilesRecursively(dest, "*.yaml")
 	if err != nil {
