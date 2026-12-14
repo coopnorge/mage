@@ -20,7 +20,7 @@ func TestFindHelmCharts(t *testing.T) {
 		wantErr bool
 	}{
 		{
-			name:    "Should find all relevant charts with envs",
+			name:    "Should find all relevant charts with envs and values.yaml-only charts",
 			workdir: "testdata/repo",
 			want: []HelmChart{
 				{
@@ -47,6 +47,16 @@ func TestFindHelmCharts(t *testing.T) {
 					path:       "infrastructure/kubernetes/helm/charts/chartb",
 					env:        "this-dev",
 					valueFiles: []string{"values.yaml", "values-this-dev.yaml"},
+				},
+				{
+					path:       "infrastructure/kubernetes/helm/charts/chartc",
+					env:        "default",
+					valueFiles: []string{"values.yaml"},
+				},
+				{
+					path:       "infrastructure/kubernetes/helm/charts/chartd",
+					env:        "default",
+					valueFiles: []string{"values.yaml"},
 				},
 			},
 			wantErr: false,
@@ -221,6 +231,28 @@ func TestFindHelmCharts(t *testing.T) {
 			{path: "charts/edge", env: "values", valueFiles: []string{"values.yaml", "values-values.yaml"}},
 		}
 		assert.Equal(t, want, got)
+	})
+
+	t.Run("Should skip unpacked subcharts inside charts directory", func(t *testing.T) {
+		tmpDir := t.TempDir()
+		parentDir := filepath.Join(tmpDir, "kubernetes", "my-chart")
+		subchartDir := filepath.Join(parentDir, "charts", "subchart")
+		require.NoError(t, os.MkdirAll(subchartDir, 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(parentDir, "Chart.yaml"), []byte("apiVersion: v2\nname: my-chart\n"), 0o600))
+		require.NoError(t, os.WriteFile(filepath.Join(parentDir, "values.yaml"), []byte("{}\n"), 0o600))
+		require.NoError(t, os.WriteFile(filepath.Join(subchartDir, "Chart.yaml"), []byte("apiVersion: v2\nname: subchart\n"), 0o600))
+		require.NoError(t, os.WriteFile(filepath.Join(subchartDir, "values.yaml"), []byte("{}\n"), 0o600))
+
+		t.Chdir(tmpDir)
+		got, err := FindHelmCharts(".")
+		require.NoError(t, err)
+		assert.Equal(t, []HelmChart{
+			{
+				path:       filepath.Join("kubernetes", "my-chart"),
+				env:        "default",
+				valueFiles: []string{"values.yaml"},
+			},
+		}, got)
 	})
 }
 
