@@ -113,6 +113,115 @@ func TestFindHelmCharts(t *testing.T) {
 		}
 		assert.ElementsMatch(t, want, got)
 	})
+
+	t.Run("Should detect suffix-style <env>-values.yaml files", func(t *testing.T) {
+		root := t.TempDir()
+		chartDir := filepath.Join(root, "external-secrets-wrapper")
+		require.NoError(t, os.MkdirAll(chartDir, 0o755))
+
+		files := []string{
+			"Chart.yaml",
+			"values.yaml",
+			"management-values.yaml",
+			"management-staging-values.yaml",
+			"api-dev-values.yaml",
+			"api-staging-values.yaml",
+			"api-production-values.yaml",
+			"multigw-platform-dev-values.yaml",
+		}
+		for _, f := range files {
+			require.NoError(t, os.WriteFile(filepath.Join(chartDir, f), []byte("---\n"), 0o644))
+		}
+
+		t.Chdir(root)
+		got, err := FindHelmCharts(".")
+		require.NoError(t, err)
+
+		want := []HelmChart{
+			{path: "external-secrets-wrapper", env: "api-dev", valueFiles: []string{"values.yaml", "api-dev-values.yaml"}},
+			{path: "external-secrets-wrapper", env: "api-production", valueFiles: []string{"values.yaml", "api-production-values.yaml"}},
+			{path: "external-secrets-wrapper", env: "api-staging", valueFiles: []string{"values.yaml", "api-staging-values.yaml"}},
+			{path: "external-secrets-wrapper", env: "management", valueFiles: []string{"values.yaml", "management-values.yaml"}},
+			{path: "external-secrets-wrapper", env: "management-staging", valueFiles: []string{"values.yaml", "management-staging-values.yaml"}},
+			{path: "external-secrets-wrapper", env: "multigw-platform-dev", valueFiles: []string{"values.yaml", "multigw-platform-dev-values.yaml"}},
+		}
+		assert.Equal(t, want, got)
+	})
+
+	t.Run("Should detect suffix-style <env>-values.yaml files without a base values.yaml", func(t *testing.T) {
+		root := t.TempDir()
+		chartDir := filepath.Join(root, "infrastructure", "kubernetes", "backstage")
+		require.NoError(t, os.MkdirAll(chartDir, 0o755))
+
+		for _, f := range []string{"Chart.yaml", "management-staging-values.yaml", "management-production-values.yaml"} {
+			require.NoError(t, os.WriteFile(filepath.Join(chartDir, f), []byte("---\n"), 0o644))
+		}
+
+		t.Chdir(root)
+		got, err := FindHelmCharts(".")
+		require.NoError(t, err)
+
+		want := []HelmChart{
+			{path: "infrastructure/kubernetes/backstage", env: "management-production", valueFiles: []string{"management-production-values.yaml"}},
+			{path: "infrastructure/kubernetes/backstage", env: "management-staging", valueFiles: []string{"management-staging-values.yaml"}},
+		}
+		assert.Equal(t, want, got)
+	})
+
+	t.Run("Should support mixed prefix and suffix value files for distinct environments", func(t *testing.T) {
+		root := t.TempDir()
+		chartDir := filepath.Join(root, "charts", "mixed")
+		require.NoError(t, os.MkdirAll(chartDir, 0o755))
+
+		for _, f := range []string{"Chart.yaml", "values.yaml", "values-dev.yaml", "production-values.yaml"} {
+			require.NoError(t, os.WriteFile(filepath.Join(chartDir, f), []byte("---\n"), 0o644))
+		}
+
+		t.Chdir(root)
+		got, err := FindHelmCharts(".")
+		require.NoError(t, err)
+
+		want := []HelmChart{
+			{path: "charts/mixed", env: "dev", valueFiles: []string{"values.yaml", "values-dev.yaml"}},
+			{path: "charts/mixed", env: "production", valueFiles: []string{"values.yaml", "production-values.yaml"}},
+		}
+		assert.Equal(t, want, got)
+	})
+
+	t.Run("Should error when prefix and suffix value files collide on the same environment", func(t *testing.T) {
+		root := t.TempDir()
+		chartDir := filepath.Join(root, "charts", "collision")
+		require.NoError(t, os.MkdirAll(chartDir, 0o755))
+
+		for _, f := range []string{"Chart.yaml", "values.yaml", "values-staging.yaml", "staging-values.yaml"} {
+			require.NoError(t, os.WriteFile(filepath.Join(chartDir, f), []byte("---\n"), 0o644))
+		}
+
+		t.Chdir(root)
+		got, err := FindHelmCharts(".")
+		require.Error(t, err)
+		assert.Nil(t, got)
+		assert.Contains(t, err.Error(), `duplicate helm environment "staging"`)
+	})
+
+	t.Run("Should handle values-values.yaml once and ignore empty-env filenames", func(t *testing.T) {
+		root := t.TempDir()
+		chartDir := filepath.Join(root, "charts", "edge")
+		require.NoError(t, os.MkdirAll(chartDir, 0o755))
+
+		for _, f := range []string{"Chart.yaml", "values.yaml", "values-values.yaml", "values-.yaml", "-values.yaml"} {
+			require.NoError(t, os.WriteFile(filepath.Join(chartDir, f), []byte("---\n"), 0o644))
+		}
+
+		t.Chdir(root)
+		got, err := FindHelmCharts(".")
+		require.NoError(t, err)
+
+		want := []HelmChart{
+			{path: "charts/edge", env: "values", valueFiles: []string{"values.yaml", "values-values.yaml"}},
+		}
+		assert.Equal(t, want, got)
+	})
 }
 
 func TestRenderHelmChart(t *testing.T) {
