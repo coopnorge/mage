@@ -3,6 +3,7 @@ package kubernetes
 
 import (
 	"bytes"
+	"cmp"
 	"fmt"
 	"io/fs"
 	"os"
@@ -294,11 +295,11 @@ func FindHelmCharts(base string) ([]HelmChart, error) {
 		return nil, err
 	}
 	for _, dir := range directories {
-		envs, err := detectHelmEnvironments(dir)
+		envFiles, err := detectHelmEnvironments(dir)
 		if err != nil {
-			return charts, err
+			return nil, err
 		}
-		if len(envs) == 0 {
+		if len(envFiles) == 0 {
 			if core.FileExists(filepath.Join(dir, "values.yaml")) {
 				charts = append(charts, HelmChart{
 					path:       dir,
@@ -308,15 +309,15 @@ func FindHelmCharts(base string) ([]HelmChart, error) {
 			}
 			continue
 		}
-		for _, env := range envs {
-			valueFiles := findHelmValues(dir, env)
+		for _, ef := range envFiles {
+			valueFiles := findHelmValues(dir, ef.file)
 			// skip if we find no env specific values
 			if len(valueFiles) == 0 {
 				continue
 			}
 			charts = append(charts, HelmChart{
 				path:       dir,
-				env:        env,
+				env:        ef.env,
 				valueFiles: valueFiles,
 			})
 		}
@@ -428,11 +429,15 @@ func HasChanges() (bool, error) {
 	return core.CompareChangesToPaths(changedFiles, paths, additionalGlobs)
 }
 
-// findHelmValues returns the value files for a specific environment in Helm
-// rendering order: ["values.yaml", "values-<env>.yaml"] (or only
-// ["values-<env>.yaml"] if no base values.yaml exists).
-func findHelmValues(dir string, env string) []string {
-	envFile := fmt.Sprintf("values-%s.yaml", env)
+type helmEnvFile struct {
+	env  string
+	file string
+}
+
+// findHelmValues returns the value files for a specific environment file in
+// Helm rendering order: ["values.yaml", envFile] (or only [envFile] if no base
+// values.yaml exists).
+func findHelmValues(dir string, envFile string) []string {
 	if !core.FileExists(filepath.Join(dir, envFile)) {
 		return []string{}
 	}
@@ -445,21 +450,51 @@ func findHelmValues(dir string, env string) []string {
 }
 
 // detectHelmEnvironments detects all distinct environments from values-*.yaml
-// files in dir, using the full suffix between "values-" and ".yaml" so files
-// like values-management-prod.yaml and values-api-prod.yaml stay separate.
-func detectHelmEnvironments(dir string) ([]string, error) {
-	environments := []string{}
-	allEnvironmentFiles, err := filepath.Glob(filepath.Join(dir, "values-*.yaml"))
-	if err != nil {
-		return environments, err
-	}
-	for _, environmentFile := range allEnvironmentFiles {
-		base := filepath.Base(environmentFile)
-		environment := strings.TrimSuffix(strings.TrimPrefix(base, "values-"), ".yaml")
-		if environment == "" || slices.Contains(environments, environment) {
-			continue
+// and *-values.yaml files in dir, using the full environment identifier so
+// files like values-management-prod.yaml, values-api-prod.yaml,
+// management-staging-values.yaml, and api-production-values.yaml stay
+// separate.
+func detectHelmEnvironments(dir string) ([]helmEnvFile, error) {
+	patterns := []string{"values-*.yaml", "*-values.yaml"}
+	seenFiles := map[string]struct{}{}
+	seenEnvs := map[string]string{}
+	environments := []helmEnvFile{}
+
+	for _, pattern := range patterns {
+		matches, err := filepath.Glob(filepath.Join(dir, pattern))
+		if err != nil {
+			return nil, err
 		}
-		environments = append(environments, environment)
+		for _, environmentFile := range matches {
+			base := filepath.Base(environmentFile)
+			if _, ok := seenFiles[base]; ok {
+				continue
+			}
+			seenFiles[base] = struct{}{}
+
+			var environment string
+			switch {
+			case strings.HasPrefix(base, "values-") && strings.HasSuffix(base, ".yaml"):
+				environment = strings.TrimSuffix(strings.TrimPrefix(base, "values-"), ".yaml")
+			case strings.HasSuffix(base, "-values.yaml"):
+				environment = strings.TrimSuffix(base, "-values.yaml")
+			}
+			if environment == "" {
+				continue
+			}
+			if prevFile, exists := seenEnvs[environment]; exists {
+				return nil, fmt.Errorf("duplicate helm environment %q in %s: %s and %s", environment, dir, prevFile, base)
+			}
+			seenEnvs[environment] = base
+			environments = append(environments, helmEnvFile{
+				env:  environment,
+				file: base,
+			})
+		}
 	}
+
+	slices.SortFunc(environments, func(a, b helmEnvFile) int {
+		return cmp.Compare(a.env, b.env)
+	})
 	return environments, nil
 }
