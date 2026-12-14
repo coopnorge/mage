@@ -1,11 +1,14 @@
 package kubernetes
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/coopnorge/mage/internal/core"
 	"github.com/magefile/mage/sh"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestFindHelmCharts(t *testing.T) {
@@ -31,14 +34,19 @@ func TestFindHelmCharts(t *testing.T) {
 					valueFiles: []string{"values.yaml", "values-staging.yaml"},
 				},
 				{
-					path:       "infrastructure/kubernetes/helm/charts/chartb",
-					env:        "dev",
-					valueFiles: []string{"values.yaml", "values-this-dev.yaml"},
+					path:       "infrastructure/kubernetes/helm/charts/charta",
+					env:        "production-fail",
+					valueFiles: []string{"values.yaml", "values-production-fail.yaml"},
 				},
 				{
-					path:       "infrastructure/kubernetes/helm/charts/charta",
-					env:        "fail",
-					valueFiles: []string{"values.yaml", "values-production-fail.yaml"},
+					path:       "infrastructure/kubernetes/helm/charts/chartb",
+					env:        "dev",
+					valueFiles: []string{"values.yaml", "values-dev.yaml"},
+				},
+				{
+					path:       "infrastructure/kubernetes/helm/charts/chartb",
+					env:        "this-dev",
+					valueFiles: []string{"values.yaml", "values-this-dev.yaml"},
 				},
 			},
 			wantErr: false,
@@ -52,6 +60,59 @@ func TestFindHelmCharts(t *testing.T) {
 			assert.ElementsMatch(t, tt.want, got)
 		})
 	}
+
+	t.Run("Should keep distinct cluster-prefixed value files sharing an environment suffix separate", func(t *testing.T) {
+		root := t.TempDir()
+		chartDir := filepath.Join(root, "kubernetes", "datadog-wrapper")
+		require.NoError(t, os.MkdirAll(chartDir, 0o755))
+
+		files := []string{
+			"Chart.yaml",
+			"values.yaml",
+			"values-api-dev.yaml",
+			"values-api-prod.yaml",
+			"values-api-staging.yaml",
+			"values-management-prod.yaml",
+			"values-management-staging.yaml",
+			"values-multigateway.yaml",
+		}
+		for _, f := range files {
+			require.NoError(t, os.WriteFile(filepath.Join(chartDir, f), []byte("---\n"), 0o644))
+		}
+
+		t.Chdir(root)
+		got, err := FindHelmCharts(".")
+		require.NoError(t, err)
+
+		want := []HelmChart{
+			{path: "kubernetes/datadog-wrapper", env: "api-dev", valueFiles: []string{"values.yaml", "values-api-dev.yaml"}},
+			{path: "kubernetes/datadog-wrapper", env: "api-prod", valueFiles: []string{"values.yaml", "values-api-prod.yaml"}},
+			{path: "kubernetes/datadog-wrapper", env: "api-staging", valueFiles: []string{"values.yaml", "values-api-staging.yaml"}},
+			{path: "kubernetes/datadog-wrapper", env: "management-prod", valueFiles: []string{"values.yaml", "values-management-prod.yaml"}},
+			{path: "kubernetes/datadog-wrapper", env: "management-staging", valueFiles: []string{"values.yaml", "values-management-staging.yaml"}},
+			{path: "kubernetes/datadog-wrapper", env: "multigateway", valueFiles: []string{"values.yaml", "values-multigateway.yaml"}},
+		}
+		assert.ElementsMatch(t, want, got)
+	})
+
+	t.Run("Should work without a base values.yaml file", func(t *testing.T) {
+		root := t.TempDir()
+		chartDir := filepath.Join(root, "charts", "nobase")
+		require.NoError(t, os.MkdirAll(chartDir, 0o755))
+		for _, f := range []string{"Chart.yaml", "values-prod.yaml", "values-staging.yaml"} {
+			require.NoError(t, os.WriteFile(filepath.Join(chartDir, f), []byte("---\n"), 0o644))
+		}
+
+		t.Chdir(root)
+		got, err := FindHelmCharts(".")
+		require.NoError(t, err)
+
+		want := []HelmChart{
+			{path: "charts/nobase", env: "prod", valueFiles: []string{"values-prod.yaml"}},
+			{path: "charts/nobase", env: "staging", valueFiles: []string{"values-staging.yaml"}},
+		}
+		assert.ElementsMatch(t, want, got)
+	})
 }
 
 func TestRenderHelmChart(t *testing.T) {

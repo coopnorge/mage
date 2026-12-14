@@ -299,15 +299,11 @@ func FindHelmCharts(base string) ([]HelmChart, error) {
 			return charts, err
 		}
 		for _, env := range envs {
-			valueFiles, err := findHelmValues(dir, env)
-			if err != nil {
-				return nil, err
-			}
+			valueFiles := findHelmValues(dir, env)
 			// skip if we find no env specific values
 			if len(valueFiles) == 0 {
 				continue
 			}
-			slices.Reverse(valueFiles)
 			charts = append(charts, HelmChart{
 				path:       dir,
 				env:        env,
@@ -422,58 +418,35 @@ func HasChanges() (bool, error) {
 	return core.CompareChangesToPaths(changedFiles, paths, additionalGlobs)
 }
 
-// findHelmValues will find value yaml files for a  specific environment. It
-// will return them in the correct rendering order.
-// order of finding value files is
-// case only env files
-// values.yaml, values-<env>.yaml
-// case with extra name
-// values.yaml, values-<name>.yaml, values-<name>-<env>.yaml
-func findHelmValues(dir string, env string) ([]string, error) {
-	// We are finding in reverse because if no env values are found we assume
-	// no env
+// findHelmValues returns the value files for a specific environment in Helm
+// rendering order: ["values.yaml", "values-<env>.yaml"] (or only
+// ["values-<env>.yaml"] if no base values.yaml exists).
+func findHelmValues(dir string, env string) []string {
+	envFile := fmt.Sprintf("values-%s.yaml", env)
+	if !core.FileExists(filepath.Join(dir, envFile)) {
+		return []string{}
+	}
 	files := []string{}
-	pattern := fmt.Sprintf("%s/values-*-%s.yaml", dir, env)
-	envValues, err := filepath.Glob(pattern)
-	if err != nil {
-		return []string{}, err
-	}
-	// specific named value files exists
-	if len(envValues) > 0 {
-		for _, envval := range envValues {
-			files = append(files, filepath.Base(envval))
-		}
-		if core.FileExists(filepath.Join(dir, "values.yaml")) {
-			files = append(files, "values.yaml")
-		}
-		return files, nil
-	}
-
-	if core.FileExists(filepath.Join(dir, fmt.Sprintf("values-%s.yaml", env))) {
-		files = append(files, fmt.Sprintf("values-%s.yaml", env))
-	}
-	// no env files are found, returning a chart without value files
-	if len(files) == 0 {
-		return files, nil
-	}
 	if core.FileExists(filepath.Join(dir, "values.yaml")) {
 		files = append(files, "values.yaml")
 	}
-	return files, nil
+	files = append(files, envFile)
+	return files
 }
 
-// detectHelmEnvironments will try to detect all environments for helm values
+// detectHelmEnvironments detects all distinct environments from values-*.yaml
+// files in dir, using the full suffix between "values-" and ".yaml" so files
+// like values-management-prod.yaml and values-api-prod.yaml stay separate.
 func detectHelmEnvironments(dir string) ([]string, error) {
-	// Try to detect environments
 	environments := []string{}
-	allEnvironmentFiles, err := filepath.Glob(fmt.Sprintf("%s/values-*.yaml", dir))
+	allEnvironmentFiles, err := filepath.Glob(filepath.Join(dir, "values-*.yaml"))
 	if err != nil {
 		return environments, err
 	}
 	for _, environmentFile := range allEnvironmentFiles {
-		environmentFileSlice := strings.Split(environmentFile, "-")
-		environment := strings.Split(environmentFileSlice[len(environmentFileSlice)-1], ".")[0]
-		if slices.Contains(environments, environment) {
+		base := filepath.Base(environmentFile)
+		environment := strings.TrimSuffix(strings.TrimPrefix(base, "values-"), ".yaml")
+		if environment == "" || slices.Contains(environments, environment) {
 			continue
 		}
 		environments = append(environments, environment)
