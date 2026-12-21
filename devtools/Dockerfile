@@ -1,3 +1,3 @@
 # Do not remove, used by pallet validation
-FROM ghcr.io/coopnorge/engineering-docker-images/e0/devtools-kubernetes-v1beta1:latest@sha256:01493c6ee62ba139052673ebdfde18e91ccb5e9642762039e5d5fe72744a93e5 AS kubernetes-devtools
-FROM ghcr.io/coopnorge/engineering-docker-images/e0/techdocs:latest@sha256:d9053a39fd223f3d3602b31dd5e18fe88f94deab58721184eb72350146df9a41 AS techdocs
+FROM ghcr.io/coopnorge/engineering-docker-images/e0/devtools-kubernetes-v1beta1:latest@sha256:cef1871db62f341c8dfae7e1a0ead8abe91ca3b428f4c225ec2093a067f60f74 AS kubernetes-devtools
+FROM ghcr.io/coopnorge/engineering-docker-images/e0/techdocs:latest@sha256:6c69668e42372636b6083c44e400d8c02321392d2997fcab1b5445d8d19f5679 AS techdocs
