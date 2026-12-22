@@ -4,7 +4,7 @@ description: |
   Sets up coop-mage binary for use. It compiles the binary as `coop-mage` and adds it to the path.
 
   The repository should be checked out before calling this action so the cache key can hash
-  `magefiles/**`, `magefile.go`, `go.mod`, and `go.sum`. If `.git` is not present, this action
+  `magefiles/**`, `magefile.go`, `targets/**`, `internal/**`, `go.mod`, and `go.sum`. If `.git` is not present, this action
   falls back to running `actions/checkout` with a warning.
 
   Note: `actions/setup-go` is skipped on cache hits. Jobs whose mage targets invoke `go` directly
@@ -46,10 +46,10 @@ runs:
       id: cache-key
       shell: bash
       env:
-        FILES_HASH: ${{ hashFiles('magefiles/**', 'magefile.go', 'go.mod', 'go.sum') }}
+        FILES_HASH: ${{ hashFiles('magefiles/**', 'magefile.go', 'targets/**', 'internal/**', 'go.mod', 'go.sum') }}
       run: |
         if [ -z "$FILES_HASH" ]; then
-          echo "::error::Failed to compute coop-mage cache key: none of magefiles/**, magefile.go, go.mod, or go.sum were found in $PWD"
+          echo "::error::Failed to compute coop-mage cache key: none of magefiles/**, magefile.go, targets/**, internal/**, go.mod, or go.sum were found in $PWD"
           exit 1
         fi
         echo "hash=${FILES_HASH}" >> "$GITHUB_OUTPUT"
