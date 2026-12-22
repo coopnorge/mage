@@ -14,6 +14,7 @@ jobs:
       run-golang-ci: ${{ steps.changes.outputs.golang == 'true' }}
       run-techdocs-ci: ${{ steps.changes.outputs.techdocs == 'true' || github.event_name == 'workflow_dispatch' }}
       validate-policy-bot-config: ${{ steps.changes.outputs.policy-bot == 'true' }}
+      validate-renovate-config: ${{ steps.changes.outputs.renovate == 'true' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
@@ -36,6 +37,11 @@ jobs:
               - 'docs/**'
             policy-bot:
               - '.policy.yml'
+            renovate:
+              - '.github/renovate.json5'
+              - '.github/workflows/renovate.yaml'
+              - '.github/workflows/renovate.yml'
+              - '.github/workflows/reusable-renovate-config.yaml'
       - name: Debug ...
         run: |
           echo ::${{ steps.changes.outputs }}
@@ -66,10 +72,19 @@ jobs:
     name: TechDocs
     uses: coopnorge/github-workflow-techdocs/.github/workflows/techdocs.yaml@v0.6.1
 
+  renovate-config:
+    needs: ["setup"]
+    if: ${{ needs.setup.outputs.validate-renovate-config == 'true' }}
+    uses: ./.github/workflows/reusable-renovate-config.yaml
+    permissions:
+      contents: read
+      pull-requests: read
+
   cicd:
     needs:
       - mage
       - techdocs
+      - renovate-config
     if: failure() || cancelled()
     runs-on: ubuntu-slim
     permissions: {}

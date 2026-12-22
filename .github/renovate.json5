@@ -87,5 +87,6 @@
     "ignorePaths": [
         "internal/terraform/testdata/**",
         "internal/targets/terraform/testdata/**",
+        "internal/targets/renovate/testdata/**",
     ]
 }
