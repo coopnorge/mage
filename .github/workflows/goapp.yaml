@@ -225,7 +225,22 @@ jobs:
     name: Renovate config
     needs: ["detect-changes"]
     if: ${{  needs.detect-changes.outputs.renovate-config == 'true'  }}
-    uses: ./.github/workflows/reusable-renovate-config.yaml
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup coop-mage
+        uses: $/.github/actions/setup-mage
+
+      - name: Renovate config validation
+        id: validate
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: coop-mage renovateConfig:validate
 
   pallets:
     name: Pallets
