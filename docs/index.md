@@ -80,6 +80,7 @@ import (
 - [x] Docker image push
 - [x] Terraform CI
 - [x] Policy-bot config validation
+- [x] Renovate config validation
 - [x] Catalog-info validation
 - [ ] TechDocs CI
 - [ ] Kubernetes CI
@@ -103,6 +104,7 @@ import (
 - [x] Go code generation
 - [ ] Go mock generation
 - [x] Policy-bot config validation
+- [x] Renovate config validation
 - [x] Catalog-info validation
 - [ ] TechDocs CI
 - [ ] Security Scanning
@@ -116,6 +118,7 @@ Instead of a bundle you can import individual namespaces and compose your own
 | --------------------------------------------------- | ----------------------------------------------------- |
 | `github.com/coopnorge/mage/targets/cataloginfo`     | `catalogInfo:validate`, `catalogInfo:changes`         |
 | `github.com/coopnorge/mage/targets/policybotconfig` | `policyBotConfig:validate`, `policyBotConfig:changes` |
+| `github.com/coopnorge/mage/targets/renovateconfig`  | `renovateConfig:validate`, `renovateConfig:changes`   |
 | `github.com/coopnorge/mage/targets/pallets`         | `pallets:validate`, `pallets:changes`                 |
 
 ```go

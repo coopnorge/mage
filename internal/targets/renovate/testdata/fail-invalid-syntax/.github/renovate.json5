@@ -1,0 +1,10 @@
+{
+  $schema: "https://docs.renovatebot.com/renovate-schema.json",
+  extends: ["github>coopnorge/github-workflow-renovate"],
+  customManagers: [
+    {
+      customType: "regex",
+      matchStrings: ["version:\\s+(?<currentValue>[^\\"]+)"broken],
+    },
+  ],
+}
