@@ -3,12 +3,14 @@ package kubernetes
 
 import (
 	"bytes"
+	"cmp"
 	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"text/template"
 	"unicode/utf8"
@@ -18,6 +20,10 @@ import (
 	"github.com/coopnorge/mage/internal/git"
 	"github.com/coopnorge/mage/internal/github"
 )
+
+// SkipKubeScoreEnv is the environment variable that skips kube-score checks
+// when set to a truthy boolean value (for example "true" or "1").
+const SkipKubeScoreEnv = "SKIP_KUBE_SCORE"
 
 var (
 	helm        devtool.Helm
@@ -67,8 +73,14 @@ func RenderTemplates(chart HelmChart, dest string, try bool) error {
 		valueFilesFlags = append(valueFilesFlags, "--values")
 		valueFilesFlags = append(valueFilesFlags, file)
 	}
+	caps, err := loadEmbeddedClusterCapabilities()
+	if err != nil {
+		return fmt.Errorf("loading embedded cluster capabilities: %w", err)
+	}
+
 	args := []string{}
 	args = append(args, "template")
+	args = append(args, helmCapabilityFlags(caps.ForEnv(chart.env))...)
 	args = append(args, valueFilesFlags...)
 	if filepath.Ext(dest) == "" {
 		args = append(args, "--output-dir")
@@ -283,29 +295,35 @@ func FindHelmCharts(base string) ([]HelmChart, error) {
 			return nil
 		}
 		directories = append(directories, workDir)
-		return nil
+		return filepath.SkipDir
 	})
 	if err != nil {
 		return nil, err
 	}
 	for _, dir := range directories {
-		envs, err := detectHelmEnvironments(dir)
+		envFiles, err := detectHelmEnvironments(dir)
 		if err != nil {
-			return charts, err
+			return nil, err
 		}
-		for _, env := range envs {
-			valueFiles, err := findHelmValues(dir, env)
-			if err != nil {
-				return nil, err
+		if len(envFiles) == 0 {
+			if core.FileExists(filepath.Join(dir, "values.yaml")) {
+				charts = append(charts, HelmChart{
+					path:       dir,
+					env:        "default",
+					valueFiles: []string{"values.yaml"},
+				})
 			}
+			continue
+		}
+		for _, ef := range envFiles {
+			valueFiles := findHelmValues(dir, ef.file)
 			// skip if we find no env specific values
 			if len(valueFiles) == 0 {
 				continue
 			}
-			slices.Reverse(valueFiles)
 			charts = append(charts, HelmChart{
 				path:       dir,
-				env:        env,
+				env:        ef.env,
 				valueFiles: valueFiles,
 			})
 		}
@@ -353,8 +371,19 @@ func ValidateWithKubeConform(chart HelmChart) error {
 	return err
 }
 
+// SkipKubeScore reports whether kube-score validation should be skipped.
+// It is opt-in via the environment variable [SkipKubeScoreEnv].
+func SkipKubeScore() bool {
+	skip, err := strconv.ParseBool(os.Getenv(SkipKubeScoreEnv))
+	return err == nil && skip
+}
+
 // ValidateWithKubeScore will run kube-score validation on a supplied HelmChart
 func ValidateWithKubeScore(chart HelmChart) error {
+	if SkipKubeScore() {
+		fmt.Printf("Skipping kube-score for %s %s because %s is enabled\n", filepath.Base(chart.path), chart.env, SkipKubeScoreEnv)
+		return nil
+	}
 	dest, cleanup, err := core.MkdirTemp()
 	defer cleanup()
 	if err != nil {
@@ -406,61 +435,72 @@ func HasChanges() (bool, error) {
 	return core.CompareChangesToPaths(changedFiles, paths, additionalGlobs)
 }
 
-// findHelmValues will find value yaml files for a  specific environment. It
-// will return them in the correct rendering order.
-// order of finding value files is
-// case only env files
-// values.yaml, values-<env>.yaml
-// case with extra name
-// values.yaml, values-<name>.yaml, values-<name>-<env>.yaml
-func findHelmValues(dir string, env string) ([]string, error) {
-	// We are finding in reverse because if no env values are found we assume
-	// no env
-	files := []string{}
-	pattern := fmt.Sprintf("%s/values-*-%s.yaml", dir, env)
-	envValues, err := filepath.Glob(pattern)
-	if err != nil {
-		return []string{}, err
-	}
-	// specific named value files exists
-	if len(envValues) > 0 {
-		for _, envval := range envValues {
-			files = append(files, filepath.Base(envval))
-		}
-		if core.FileExists(filepath.Join(dir, "values.yaml")) {
-			files = append(files, "values.yaml")
-		}
-		return files, nil
-	}
+type helmEnvFile struct {
+	env  string
+	file string
+}
 
-	if core.FileExists(filepath.Join(dir, fmt.Sprintf("values-%s.yaml", env))) {
-		files = append(files, fmt.Sprintf("values-%s.yaml", env))
+// findHelmValues returns the value files for a specific environment file in
+// Helm rendering order: ["values.yaml", envFile] (or only [envFile] if no base
+// values.yaml exists).
+func findHelmValues(dir string, envFile string) []string {
+	if !core.FileExists(filepath.Join(dir, envFile)) {
+		return []string{}
 	}
-	// no env files are found, returning a chart without value files
-	if len(files) == 0 {
-		return files, nil
-	}
+	files := []string{}
 	if core.FileExists(filepath.Join(dir, "values.yaml")) {
 		files = append(files, "values.yaml")
 	}
-	return files, nil
+	files = append(files, envFile)
+	return files
 }
 
-// detectHelmEnvironments will try to detect all environments for helm values
-func detectHelmEnvironments(dir string) ([]string, error) {
-	// Try to detect environments
-	environments := []string{}
-	allEnvironmentFiles, err := filepath.Glob(fmt.Sprintf("%s/values-*.yaml", dir))
-	if err != nil {
-		return environments, err
-	}
-	for _, environmentFile := range allEnvironmentFiles {
-		environmentFileSlice := strings.Split(environmentFile, "-")
-		environment := strings.Split(environmentFileSlice[len(environmentFileSlice)-1], ".")[0]
-		if slices.Contains(environments, environment) {
-			continue
+// detectHelmEnvironments detects all distinct environments from values-*.yaml
+// and *-values.yaml files in dir, using the full environment identifier so
+// files like values-management-prod.yaml, values-api-prod.yaml,
+// management-staging-values.yaml, and api-production-values.yaml stay
+// separate.
+func detectHelmEnvironments(dir string) ([]helmEnvFile, error) {
+	patterns := []string{"values-*.yaml", "*-values.yaml"}
+	seenFiles := map[string]struct{}{}
+	seenEnvs := map[string]string{}
+	environments := []helmEnvFile{}
+
+	for _, pattern := range patterns {
+		matches, err := filepath.Glob(filepath.Join(dir, pattern))
+		if err != nil {
+			return nil, err
 		}
-		environments = append(environments, environment)
+		for _, environmentFile := range matches {
+			base := filepath.Base(environmentFile)
+			if _, ok := seenFiles[base]; ok {
+				continue
+			}
+			seenFiles[base] = struct{}{}
+
+			var environment string
+			switch {
+			case strings.HasPrefix(base, "values-") && strings.HasSuffix(base, ".yaml"):
+				environment = strings.TrimSuffix(strings.TrimPrefix(base, "values-"), ".yaml")
+			case strings.HasSuffix(base, "-values.yaml"):
+				environment = strings.TrimSuffix(base, "-values.yaml")
+			}
+			if environment == "" {
+				continue
+			}
+			if prevFile, exists := seenEnvs[environment]; exists {
+				return nil, fmt.Errorf("duplicate helm environment %q in %s: %s and %s", environment, dir, prevFile, base)
+			}
+			seenEnvs[environment] = base
+			environments = append(environments, helmEnvFile{
+				env:  environment,
+				file: base,
+			})
+		}
 	}
+
+	slices.SortFunc(environments, func(a, b helmEnvFile) int {
+		return cmp.Compare(a.env, b.env)
+	})
 	return environments, nil
 }

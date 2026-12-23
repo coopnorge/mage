@@ -236,6 +236,48 @@ mage:
   secrets: inherit
 ```
 
+### Datadog code coverage
+
+#### Uploading coverage
+
+`goapp.yaml` and `mage.yaml` upload coverage reports to Datadog on every run
+that is not cancelled. The upload authenticates with the `DATADOG_API_KEY`
+secret, which is passed on by `secrets: inherit`. The Datadog site defaults to
+`datadoghq.eu`; set the `datadog-site` input to use another one. The upload does
+not fail the build if it errors.
+
+#### Carrying coverage forward
+
+The workflows upload coverage reports with a
+[flag](https://docs.datadoghq.com/code_coverage/flags):
+
+| Workflow     | Flag         |
+| ------------ | ------------ |
+| `goapp.yaml` | `mage-goapp` |
+| `mage.yaml`  | `mage-ci`    |
+
+Datadog merges all coverage reports uploaded for the same commit. If a report is
+missing for a commit, for example because the job was cancelled or skipped,
+total coverage dips to just the reports that did arrive.
+[Carryforward](https://docs.datadoghq.com/code_coverage/carryforward) fixes this
+by reusing the latest report from an ancestor commit, but it only works on
+reports that have a flag.
+
+To enable it, add a `code-coverage.datadog.yml` to your repository with the flag
+of the workflow you use. For `goapp.yaml`:
+
+```yaml
+schema-version: v1
+flags:
+  mage-goapp:
+    carryforward: true
+```
+
+For `mage.yaml`, use `mage-ci` instead.
+
+If you upload additional coverage reports from your own jobs, such as TypeScript
+coverage, flag them as well and add them under `flags:`.
+
 ## Catalog info owners
 
 `catalogInfo:validate` requires every System, Component and Resource in

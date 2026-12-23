@@ -3,9 +3,17 @@ name: setup coop-mage
 description: |
   Sets up coop-mage binary for use. It compiles the binary as `coop-mage` and adds it to the path.
 
+  The repository should be checked out before calling this action so the cache key can hash
+  `magefiles/**`, `magefile.go`, `targets/**`, `internal/**`, `go.mod`, and `go.sum`. If `.git` is not present, this action
+  falls back to running `actions/checkout` with a warning.
+
+  Note: `actions/setup-go` is skipped on cache hits. Jobs whose mage targets invoke `go` directly
+  (for example, `go tool` or `go mod tidy` in code generation) must set up Go themselves.
+
   Example usage from this repository (including its reusable workflows):
 
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: $/.github/actions/setup-mage
       - run: coop-mage <target>
 
@@ -19,21 +27,45 @@ description: |
 runs:
   using: composite
   steps:
+    - name: Check if repository is already checked out
+      id: check-git
+      shell: bash
+      run: |
+        if [ -e .git ]; then
+          echo "exists=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "::warning::Repository is not checked out before calling setup-mage. Running fallback checkout; please run actions/checkout before setup-mage."
+          echo "exists=false" >> "$GITHUB_OUTPUT"
+        fi
+
+    - name: Checkout repository
+      if: steps.check-git.outputs.exists != 'true'
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+    - name: Compute cache key hash
+      id: cache-key
+      shell: bash
+      env:
+        FILES_HASH: ${{ hashFiles('magefiles/**', 'magefile.go', 'targets/**', 'internal/**', 'go.mod', 'go.sum') }}
+      run: |
+        if [ -z "$FILES_HASH" ]; then
+          echo "::error::Failed to compute coop-mage cache key: none of magefiles/**, magefile.go, targets/**, internal/**, go.mod, or go.sum were found in $PWD"
+          exit 1
+        fi
+        echo "hash=${FILES_HASH}" >> "$GITHUB_OUTPUT"
+
     - name: Restore Pre-compiled coop-mage
       id: mage-cache
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ runner.temp }}/bin/coop-mage
-        key: coop-mage-bin-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('magefiles/**', 'magefile.go', 'go.mod', 'go.sum') }}
-
-    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      if: steps.mage-cache.outputs.cache-hit != 'true'
+        key: coop-mage-bin-${{ runner.os }}-${{ runner.arch }}-${{ steps.cache-key.outputs.hash }}
 
     - name: Set up Go
       if: steps.mage-cache.outputs.cache-hit != 'true'
       uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
       with:
-        go-version: "1.27.4" # renovate: datasource=docker depName=docker.io/library/golang
+        go-version: "1.27.5" # renovate: datasource=docker depName=docker.io/library/golang
         cache-dependency-path: "**/go.sum"
 
     - name: Compile coop-mage
@@ -46,5 +78,5 @@ runs:
     - name: Add coop-mage to PATH
       shell: bash
       run: |
-        chmod +x "${{ runner.temp }}/bin/coop-mage" 2>/dev/null || true
+        chmod +x "${{ runner.temp }}/bin/coop-mage"
         echo "${{ runner.temp }}/bin" >> "$GITHUB_PATH"
