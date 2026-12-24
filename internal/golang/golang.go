@@ -310,7 +310,7 @@ func OSArch() []map[string]string {
 }
 
 // DockerPlatforms returns the docker platforms to build based on the Golang
-// archs that have been build
+// archs that have been built
 func DockerPlatforms() string {
 	platforms := []string{}
 	for _, osarch := range OSArch() {
