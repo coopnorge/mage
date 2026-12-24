@@ -1,4 +1,4 @@
-FROM docker.io/kvij/scuttle:1.1.18@sha256:be891a04a905a4de471aed52d3ab49c5eb805e02f5af69a3bf68174774640683 AS scuttle
+FROM docker.io/kvij/scuttle:1.1.19@sha256:b1343e1afbb9937f077052bd8849ae391f752d3a29b5178f9d699fb2055ad715 AS scuttle
 FROM docker.io/library/alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc AS alpine
 
 FROM alpine AS runtime
