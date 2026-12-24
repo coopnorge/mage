@@ -105,8 +105,8 @@ func Build(tool, dockerfile string) error {
 }
 
 // archSelector tries to select a devtool for a certain architecture.
-// It will select the architecture based first, then fallbackback on universal
-// and errors if not fitting tool is found.
+// It will select the architecture based first, then fall back on universal
+// and errors if no fitting tool is found.
 func archSelector(tool, dockerfile string) (string, error) {
 	targets := []string{}
 	for _, line := range strings.Split(dockerfile, "\n") {
@@ -188,15 +188,15 @@ type devtoolOutput struct {
 	StdErr io.Writer
 	// BufOut is the stdout to a buffer
 	BufOut *bytes.Buffer
-	// Buferr is the stdout to a buffer
+	// BufErr is the stderr to a buffer
 	BufErr *bytes.Buffer
 }
 
-// setupStdOutErr setups up multi iowriters and resturns one for
+// setupStdOutErr sets up multi iowriters and returns one for
 // stdout and one for stderr. The multi writer for std out will
 // write to a buffer and if mage is run verbose will output to stdout. If non
 // verbose, stdout will be redirected to io.Discard
-// Stderr will always outoput to stderr and to a buffer.
+// Stderr will always output to stderr and to a buffer.
 func setupStdOutErr(alwaysStdOut bool) devtoolOutput {
 	bufOut := &bytes.Buffer{}
 	bufErr := &bytes.Buffer{}
@@ -223,7 +223,7 @@ func (o devtoolOutput) printOut() string {
 	return strings.TrimSuffix((o.BufOut).String(), "\n")
 }
 
-// printErr returns the bufErr in stringswith new lines.
+// printErr returns the bufErr in strings with new lines.
 func (o devtoolOutput) printErr() string {
 	return strings.TrimSuffix((o.BufErr).String(), "\n")
 }

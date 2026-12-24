@@ -264,7 +264,7 @@ func (Go) Changes(ctx context.Context) error {
 // FetchGolangCILintConfig (path: string) writes the golangci-lint configuration file provided path relative
 // to root if it doesn't already exist.
 func (Go) FetchGolangCILintConfig(_ context.Context, where string) error {
-	// Leaving context unusued, will be used when logging package exists.
+	// Leaving context unused, will be used when logging package exists.
 	return golangTargets.FetchGolangCIConfig(where)
 }
 

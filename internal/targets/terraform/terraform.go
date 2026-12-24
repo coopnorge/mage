@@ -116,11 +116,11 @@ func Init(ctx context.Context) error {
 }
 
 func initTerraform(_ context.Context, directory string) error {
-	fmt.Println("Runninng initTerraform", directory)
+	fmt.Println("Running initTerraform", directory)
 	return terraform.Init(directory)
 }
 
-// InitUpgrade initializes and upgrades the provides and modules within
+// InitUpgrade initializes and upgrades the providers and modules within
 // the version constraints
 func InitUpgrade(ctx context.Context) error {
 	directories, err := terraform.FindTerraformProjects(".")
@@ -287,9 +287,9 @@ func Changes(_ context.Context) error {
 }
 
 // skipIfNoChanges will check if the supplied directory has changes compared to
-// the git diff. Will retuyrn true if it can be skipped.
+// the git diff. Will return true if it can be skipped.
 func skipIfNoChanges(directory string) bool {
-	// try to fetch from env far
+	// try to fetch from env var
 	terraformSkipEnv := os.Getenv("TERRAFORM_SKIP_IF_NO_CHANGES_IN_DIR")
 	onlyOnChangesInDir, err := strconv.ParseBool(terraformSkipEnv)
 	// if set to false or err != nil (env var not set, or invalid value)
@@ -301,7 +301,7 @@ func skipIfNoChanges(directory string) bool {
 		return false
 	}
 	if !changes {
-		fmt.Printf("Skipping because TERRAFORM_SKIP_IF_NO_CHANGES_IN_DIR=%s and non changes in dir %s\n", terraformSkipEnv, directory)
+		fmt.Printf("Skipping because TERRAFORM_SKIP_IF_NO_CHANGES_IN_DIR=%s and no changes in dir %s\n", terraformSkipEnv, directory)
 	}
 	return !changes
 }
