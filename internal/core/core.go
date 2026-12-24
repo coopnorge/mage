@@ -83,7 +83,7 @@ func MkdirTemp() (string, func(), error) {
 	}
 	cleanup := func() {
 		err := os.RemoveAll(path)
-		// Dont panic in CI. GHA  has some issues with deleting
+		// Don't panic in CI. GHA  has some issues with deleting
 		if err != nil && os.Getenv("CI") != "true" {
 			panic(err)
 		}
@@ -91,7 +91,7 @@ func MkdirTemp() (string, func(), error) {
 	return path, cleanup, nil
 }
 
-// IsDotDirectory checks if the supplied direcory is starts with a dot.
+// IsDotDirectory checks if the supplied directory starts with a dot.
 func IsDotDirectory(path string, d fs.DirEntry) bool {
 	if !d.IsDir() {
 		return false
@@ -192,7 +192,7 @@ func ListFilesRecursively(root, pattern string) ([]string, error) {
 				if err != nil {
 					return err
 				}
-				// make relateive
+				// make relative
 				relPath, err := filepath.Rel(root, path)
 				if err != nil {
 					return err
