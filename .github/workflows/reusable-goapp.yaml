@@ -69,7 +69,12 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Configure access to internal and private GitHub repos
-        run: git config --global url."https://${{ secrets.REVIEWBOT_GITHUB_TOKEN }}:x-oauth-basic@github.com/coopnorge".insteadOf "https://github.com/coopnorge"
+        env:
+          REVIEWBOT_GITHUB_TOKEN: ${{ secrets.REVIEWBOT_GITHUB_TOKEN }}
+        run: |
+          if [ -n "$REVIEWBOT_GITHUB_TOKEN" ]; then
+            git config --global url."https://${REVIEWBOT_GITHUB_TOKEN}:x-oauth-basic@github.com/coopnorge".insteadOf "https://github.com/coopnorge"
+          fi
       - name: Setup coop-mage
         uses: $/.github/actions/setup-mage
       - name: Set up Go
@@ -110,7 +115,12 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Configure access to internal and private GitHub repos
-        run: git config --global url."https://${{ secrets.REVIEWBOT_GITHUB_TOKEN }}:x-oauth-basic@github.com/coopnorge".insteadOf "https://github.com/coopnorge"
+        env:
+          REVIEWBOT_GITHUB_TOKEN: ${{ secrets.REVIEWBOT_GITHUB_TOKEN }}
+        run: |
+          if [ -n "$REVIEWBOT_GITHUB_TOKEN" ]; then
+            git config --global url."https://${REVIEWBOT_GITHUB_TOKEN}:x-oauth-basic@github.com/coopnorge".insteadOf "https://github.com/coopnorge"
+          fi
       - name: Setup coop-mage
         uses: $/.github/actions/setup-mage
       - name: Set up Go
@@ -132,7 +142,7 @@ jobs:
           GO_RUNTIME: ${{ inputs.go-runtime }}
           GO_TEST_COVERPKG_ALL: ${{ inputs.go-test-coverpkg-all }}
       - name: Upload coverage reports to Datadog
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
         continue-on-error: true
         uses: DataDog/coverage-upload-github-action@d9548b1c3c4ab639d5d3ab29a1508af188975f77 # v1.0.5
         with:

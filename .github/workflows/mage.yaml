@@ -60,7 +60,12 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Configure access to internal and private GitHub repos
-        run: git config --global url."https://${{ secrets.REVIEWBOT_GITHUB_TOKEN }}:x-oauth-basic@github.com/coopnorge".insteadOf "https://github.com/coopnorge"
+        env:
+          REVIEWBOT_GITHUB_TOKEN: ${{ secrets.REVIEWBOT_GITHUB_TOKEN }}
+        run: |
+          if [ -n "$REVIEWBOT_GITHUB_TOKEN" ]; then
+            git config --global url."https://${REVIEWBOT_GITHUB_TOKEN}:x-oauth-basic@github.com/coopnorge".insteadOf "https://github.com/coopnorge"
+          fi
       - name: Autenticate with GCP
         id: gcp-auth
         if: ${{ inputs.push-oci-image }}
@@ -111,6 +116,7 @@ jobs:
 
       - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         id: app-token
+        if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
         with:
           client-id: Iv23liFKpdpVm7O1CJiq
           private-key: ${{ secrets.MAGE_CATALOGINFO_APP_PEM }}
@@ -124,10 +130,11 @@ jobs:
           GO_RUNTIME: ${{ inputs.go-runtime }}
           #       GITHUB_TOKEN: ${{ secrets.REVIEWBOT_GITHUB_TOKEN }}
           USE_TOFU: ${{ inputs.opentofu-version != '' && 'true' || '' }}
-          GITHUB_TOKEN: ${{ steps.app-token.outputs.token }}
+          GITHUB_TOKEN: ${{ steps.app-token.outputs.token || secrets.GITHUB_TOKEN }}
+          CATALOGINFO_SKIP_GITHUB_TEAM_VALIDATION: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
 
       - name: Upload coverage reports to Datadog
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
         continue-on-error: true
         uses: DataDog/coverage-upload-github-action@d9548b1c3c4ab639d5d3ab29a1508af188975f77 # v1.0.5
         with:

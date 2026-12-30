@@ -43,6 +43,17 @@ type apiSpec struct {
 // https://backstage.io/docs/features/software-catalog/descriptor-format
 const maxMetadataNameLength = 63
 
+// SkipGitHubTeamValidationEnv is the environment variable that disables
+// validating catalog owners against GitHub organization teams. This is
+// intended for CI contexts (such as pull requests from external forks) where
+// credentials with org team read access are unavailable.
+const SkipGitHubTeamValidationEnv = "CATALOGINFO_SKIP_GITHUB_TEAM_VALIDATION"
+
+func skipGitHubTeamValidation() bool {
+	skip, err := strconv.ParseBool(os.Getenv(SkipGitHubTeamValidationEnv))
+	return err == nil && skip
+}
+
 type entityHeader struct {
 	APIVersion string `yaml:"apiVersion"`
 	Kind       string `yaml:"kind"`
@@ -162,6 +173,10 @@ func validateOwnerConsistency(data *catalogInfoData) ([]string, error) {
 }
 
 func validateOwnersExistInGithub(owners []string) error {
+	if skipGitHubTeamValidation() {
+		fmt.Printf("Skipping GitHub team validation for catalog owner %s because %s is enabled\n", quoteAll(owners), SkipGitHubTeamValidationEnv)
+		return nil
+	}
 	teams, err := github.ListAllTeams()
 	if err != nil {
 		if !github.InCI() {

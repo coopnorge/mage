@@ -328,6 +328,44 @@ func TestValidate(t *testing.T) {
 
 		require.NoError(t, Validate())
 	})
+
+	t.Run("skip github team validation in CI when env var is enabled", func(t *testing.T) {
+		calls := 0
+		setupMockGitHubServer(t, func(w http.ResponseWriter, _ *http.Request) {
+			calls++
+			w.WriteHeader(http.StatusForbidden)
+		})
+		t.Setenv(SkipGitHubTeamValidationEnv, "true")
+		t.Chdir(writeCatalog(t, catalogDoc("System", "sys", "team-a")+catalogDoc("Component", "comp", "team-a")))
+
+		require.NoError(t, Validate())
+		assert.Equal(t, 0, calls)
+	})
+
+	t.Run("still validates owner consistency when github team validation is skipped", func(t *testing.T) {
+		t.Setenv("CI", "true")
+		t.Setenv(SkipGitHubTeamValidationEnv, "true")
+		t.Chdir(writeCatalog(t, catalogDoc("System", "sys", "team-a")+catalogDoc("Component", "comp", "team-b")))
+
+		err := Validate()
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "owner mismatch across catalog objects")
+	})
+
+	t.Run("does not skip github team validation when env var is false", func(t *testing.T) {
+		calls := 0
+		setupMockGitHubServer(t, func(w http.ResponseWriter, _ *http.Request) {
+			calls++
+			w.WriteHeader(http.StatusForbidden)
+		})
+		t.Setenv(SkipGitHubTeamValidationEnv, "false")
+		t.Chdir(writeCatalog(t, catalogDoc("System", "sys", "team-a")))
+
+		err := Validate()
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "failed to fetch GitHub teams")
+		assert.Equal(t, 1, calls)
+	})
 }
 
 func catalogDoc(kind, name, owner string) string {
