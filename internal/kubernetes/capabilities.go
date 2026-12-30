@@ -30,6 +30,10 @@ var envClusterAliases = map[string]string{
 	"api-prod":              "api-production",
 	"management":            "management-prod",
 	"management-production": "management-prod",
+	"multigateway":          "multigateway-dev",
+	"multigw-dev":           "multigateway-dev",
+	"multigw-platform-dev":  "multigateway-dev",
+	"multigwdev":            "multigateway-dev",
 }
 
 // ForEnv returns the cluster capability matching a Helm chart environment name,

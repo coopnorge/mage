@@ -29,6 +29,10 @@ func TestClusterCapabilitiesForEnv(t *testing.T) {
 				KubeVersion: "v1.36.6-gke.1146000",
 				APIVersions: []string{"auto.gke.io/v1", "workers.spacelift.io/v1beta1/WorkerPool"},
 			},
+			"multigateway-dev": {
+				KubeVersion: "v1.36.6-gke.1403000",
+				APIVersions: []string{"auto.gke.io/v1", "gateway.networking.k8s.io/v1/HTTPRoute"},
+			},
 		},
 	}
 
@@ -38,10 +42,15 @@ func TestClusterCapabilitiesForEnv(t *testing.T) {
 		want ClusterCapability
 	}{
 		{name: "exact cluster match", env: "management-prod", want: caps.Clusters["management-prod"]},
+		{name: "exact multigateway-dev match", env: "multigateway-dev", want: caps.Clusters["multigateway-dev"]},
 		{name: "alias api-prod", env: "api-prod", want: caps.Clusters["api-production"]},
 		{name: "alias api-dev", env: "api-dev", want: caps.Clusters["api-platform-dev"]},
 		{name: "alias management", env: "management", want: caps.Clusters["management-prod"]},
 		{name: "alias management-production", env: "management-production", want: caps.Clusters["management-prod"]},
+		{name: "alias multigateway", env: "multigateway", want: caps.Clusters["multigateway-dev"]},
+		{name: "alias multigw-dev", env: "multigw-dev", want: caps.Clusters["multigateway-dev"]},
+		{name: "alias multigw-platform-dev", env: "multigw-platform-dev", want: caps.Clusters["multigateway-dev"]},
+		{name: "alias multigwdev", env: "multigwdev", want: caps.Clusters["multigateway-dev"]},
 		{name: "generic env falls back to baseline", env: "staging", want: caps.Baseline},
 		{name: "default env falls back to baseline", env: "default", want: caps.Baseline},
 	}
