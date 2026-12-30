@@ -74,14 +74,16 @@ func RenderTemplates(chart HelmChart, dest string, try bool) error {
 		valueFilesFlags = append(valueFilesFlags, "--values")
 		valueFilesFlags = append(valueFilesFlags, file)
 	}
-	caps, err := loadEmbeddedClusterCapabilities()
+	caps, err := loadClusterCapabilities()
 	if err != nil {
-		return fmt.Errorf("loading embedded cluster capabilities: %w", err)
+		return fmt.Errorf("loading cluster capabilities: %w", err)
 	}
 
 	args := []string{}
 	args = append(args, "template")
-	args = append(args, helmCapabilityFlags(caps.ForEnv(chart.env))...)
+	if caps != nil {
+		args = append(args, helmCapabilityFlags(caps.ForEnv(chart.env))...)
+	}
 	args = append(args, valueFilesFlags...)
 	if filepath.Ext(dest) == "" {
 		args = append(args, "--output-dir")

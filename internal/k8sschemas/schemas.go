@@ -1,5 +1,5 @@
-// Package k8sschemas resolves local schema locations from the
-// coopnorge/k8s-schemas repository for kubeconform validation.
+// Package k8sschemas resolves local schema and cluster capability paths from
+// the internal coopnorge/k8s-schemas repository.
 package k8sschemas
 
 import (
@@ -22,10 +22,10 @@ const (
 	DirEnv = "KUBERNETES_SCHEMAS_DIR"
 
 	// SkipEnv is the opt-in environment variable that skips Coop internal
-	// Kubernetes schemas when set to a truthy boolean value (for example
-	// "true" or "1"). This is intended for untrusted or public CI contexts
-	// (public repositories and external fork pull requests) where credentials
-	// for internal repositories are intentionally withheld.
+	// Kubernetes schemas and cluster capabilities when set to a truthy boolean
+	// value (for example "true" or "1"). This is intended for untrusted or
+	// public CI contexts (public repositories and external fork pull requests)
+	// where credentials for internal repositories are intentionally withheld.
 	SkipEnv = "KUBERNETES_SCHEMAS_SKIP"
 
 	// SubdirAPIPlatform is the subdirectory holding Kubernetes cluster CRD schemas.
@@ -33,6 +33,10 @@ const (
 
 	// SubdirPallets is the subdirectory holding .pallet configuration schemas.
 	SubdirPallets = "pallets"
+
+	// CapabilitiesFilename is the cluster capabilities YAML file at the root of
+	// coopnorge/k8s-schemas used for offline `helm template` rendering.
+	CapabilitiesFilename = "cluster-capabilities.yaml"
 
 	// SchemaFilenameTemplate is the kubeconform filename template used in
 	// coopnorge/k8s-schemas.
@@ -63,13 +67,44 @@ func Skip() bool {
 //  3. In CI without KUBERNETES_SCHEMAS_DIR, returns an error (fail closed).
 //  4. Outside CI, clones or refreshes coopnorge/k8s-schemas in the user cache dir.
 func ResolveLocation(subdir string) (string, bool, error) {
+	root, skipped, err := resolveRoot(subdir)
+	if err != nil || skipped {
+		return "", skipped, err
+	}
+	loc, err := schemaLocationForDir(root, subdir)
+	return loc, false, err
+}
+
+// ResolveFile returns the absolute path to relPath inside a local checkout of
+// coopnorge/k8s-schemas (for example CapabilitiesFilename), using the same
+// resolution and skip rules as ResolveLocation.
+func ResolveFile(relPath string) (string, bool, error) {
+	root, skipped, err := resolveRoot(relPath)
+	if err != nil || skipped {
+		return "", skipped, err
+	}
+	fullPath := filepath.Join(root, relPath)
+	info, err := os.Stat(fullPath)
+	if err != nil {
+		return "", false, fmt.Errorf("kubernetes schemas file %q is not accessible: %w", fullPath, err)
+	}
+	if info.IsDir() {
+		return "", false, fmt.Errorf("kubernetes schemas path %q is a directory, expected a file", fullPath)
+	}
+	return fullPath, false, nil
+}
+
+func resolveRoot(requiredRelPath string) (string, bool, error) {
 	if Skip() {
 		return "", true, nil
 	}
 
 	if dir := strings.TrimSpace(os.Getenv(DirEnv)); dir != "" {
-		loc, err := schemaLocationForDir(dir, subdir)
-		return loc, false, err
+		absRoot, err := filepath.Abs(dir)
+		if err != nil {
+			return "", false, fmt.Errorf("resolving schema directory %q: %w", dir, err)
+		}
+		return absRoot, false, nil
 	}
 
 	if github.InCI() {
@@ -83,19 +118,13 @@ func ResolveLocation(subdir string) (string, bool, error) {
 	if err != nil {
 		return "", false, err
 	}
-	if err := ensureLocalRepoSynced(cacheDir, subdir); err != nil {
+	if err := ensureLocalRepoSynced(cacheDir, requiredRelPath); err != nil {
 		return "", false, err
 	}
-
-	loc, err := schemaLocationForDir(cacheDir, subdir)
-	return loc, false, err
+	return cacheDir, false, nil
 }
 
-func schemaLocationForDir(rootDir, subdir string) (string, error) {
-	absRoot, err := filepath.Abs(rootDir)
-	if err != nil {
-		return "", fmt.Errorf("resolving schema directory %q: %w", rootDir, err)
-	}
+func schemaLocationForDir(absRoot, subdir string) (string, error) {
 	subPath := filepath.Join(absRoot, subdir)
 	info, err := os.Stat(subPath)
 	if err != nil {
@@ -115,28 +144,28 @@ func localCacheDir() (string, error) {
 	return filepath.Join(base, "coop-mage", "k8s-schemas"), nil
 }
 
-func ensureLocalRepoSynced(cacheDir, subdir string) error {
+func ensureLocalRepoSynced(cacheDir, requiredRelPath string) error {
 	localSyncMu.Lock()
 	defer localSyncMu.Unlock()
 
 	if syncedDirs[cacheDir] {
 		return nil
 	}
-	if err := syncLocalRepo(cacheDir, subdir); err != nil {
+	if err := syncLocalRepo(cacheDir, requiredRelPath); err != nil {
 		return err
 	}
 	syncedDirs[cacheDir] = true
 	return nil
 }
 
-func defaultSyncLocalRepo(cacheDir, subdir string) error {
+func defaultSyncLocalRepo(cacheDir, requiredRelPath string) error {
 	gitEnv := map[string]string{
 		"GIT_TERMINAL_PROMPT": "0",
 	}
 
 	if core.DirExists(filepath.Join(cacheDir, ".git")) {
 		if err := refreshLocalRepo(gitEnv, cacheDir); err != nil {
-			if core.DirExists(filepath.Join(cacheDir, subdir)) {
+			if core.FileExists(filepath.Join(cacheDir, requiredRelPath)) {
 				fmt.Printf("WARNING: unable to refresh cached kubernetes-schemas at %s (using cached copy): %v\n", cacheDir, err)
 				return nil
 			}

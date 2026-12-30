@@ -166,3 +166,53 @@ func TestResolveLocation(t *testing.T) {
 		assert.Contains(t, err.Error(), "boom")
 	})
 }
+
+func TestResolveFile(t *testing.T) {
+	t.Run("returns skipped when skip env is enabled", func(t *testing.T) {
+		t.Setenv(SkipEnv, "true")
+		t.Setenv(DirEnv, "")
+		t.Setenv("CI", "true")
+
+		filePath, skipped, err := ResolveFile(CapabilitiesFilename)
+		require.NoError(t, err)
+		assert.True(t, skipped)
+		assert.Empty(t, filePath)
+	})
+
+	t.Run("resolves file inside KUBERNETES_SCHEMAS_DIR", func(t *testing.T) {
+		root := t.TempDir()
+		wantPath := filepath.Join(root, CapabilitiesFilename)
+		require.NoError(t, os.WriteFile(wantPath, []byte("baseline:\n  kubeVersion: v1.36.0\n"), 0o600))
+		t.Setenv(SkipEnv, "")
+		t.Setenv(DirEnv, root)
+		t.Setenv("CI", "true")
+
+		filePath, skipped, err := ResolveFile(CapabilitiesFilename)
+		require.NoError(t, err)
+		assert.False(t, skipped)
+		assert.Equal(t, wantPath, filePath)
+	})
+
+	t.Run("errors when file does not exist", func(t *testing.T) {
+		root := t.TempDir()
+		t.Setenv(SkipEnv, "")
+		t.Setenv(DirEnv, root)
+
+		_, skipped, err := ResolveFile(CapabilitiesFilename)
+		require.Error(t, err)
+		assert.False(t, skipped)
+		assert.Contains(t, err.Error(), "not accessible")
+	})
+
+	t.Run("errors when target is a directory", func(t *testing.T) {
+		root := t.TempDir()
+		require.NoError(t, os.Mkdir(filepath.Join(root, CapabilitiesFilename), 0o755))
+		t.Setenv(SkipEnv, "")
+		t.Setenv(DirEnv, root)
+
+		_, skipped, err := ResolveFile(CapabilitiesFilename)
+		require.Error(t, err)
+		assert.False(t, skipped)
+		assert.Contains(t, err.Error(), "is a directory")
+	})
+}

@@ -274,6 +274,8 @@ func TestRenderHelmChart(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv(k8sschemas.SkipEnv, "true")
+			t.Setenv(k8sschemas.DirEnv, "")
 			dir, cleanup, err := core.MkdirTemp()
 			assert.NoError(t, err, "failed to create temp dir %s", err)
 			assert.NoError(t, RenderTemplates(tt.chart, dir, false), "failed to render template")
@@ -286,6 +288,11 @@ func TestRenderHelmChart(t *testing.T) {
 func TestKubeConform(t *testing.T) {
 	schemasRoot := t.TempDir()
 	require.NoError(t, os.Mkdir(filepath.Join(schemasRoot, k8sschemas.SubdirAPIPlatform), 0o755))
+	require.NoError(t, os.WriteFile(
+		filepath.Join(schemasRoot, k8sschemas.CapabilitiesFilename),
+		[]byte("baseline:\n  kubeVersion: v1.36.6-gke.1146000\n  apiVersions: []\nclusters: {}\n"),
+		0o600,
+	))
 
 	tests := []struct {
 		name    string
@@ -379,6 +386,8 @@ func TestKubeScore(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv(k8sschemas.SkipEnv, "true")
+			t.Setenv(k8sschemas.DirEnv, "")
 			err := ValidateWithKubeScore(tt.chart)
 			if tt.wantErr {
 				assert.Error(t, err, tt.name)
