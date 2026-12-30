@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/coopnorge/mage/internal/k8sschemas"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -111,4 +112,97 @@ func TestHasChanges(t *testing.T) {
 			assert.Equal(t, tt.want, got)
 		})
 	}
+}
+
+func TestValidateWithSchemasSkipAndLocalDir(t *testing.T) {
+	t.Run("skips kubeconform when KUBERNETES_SCHEMAS_SKIP is enabled but still validates owners", func(t *testing.T) {
+		dir := t.TempDir()
+		t.Chdir(dir)
+		t.Setenv(k8sschemas.SkipEnv, "true")
+		t.Setenv(k8sschemas.DirEnv, "")
+
+		require.NoError(t, os.WriteFile("catalog-info.yaml", []byte(`apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: my-comp
+spec:
+  type: service
+  lifecycle: production
+  owner: team-a
+`), 0o600))
+		require.NoError(t, os.Mkdir(".pallet", 0o700))
+		require.NoError(t, os.WriteFile(filepath.Join(".pallet", "gitconfig.yaml"), []byte(`apiVersion: github.coop.no/v1alpha1
+kind: RepositoryConfig
+metadata:
+  name: my-repo
+spec:
+  owner: team-a
+`), 0o600))
+
+		require.NoError(t, Validate())
+
+		// Owner mismatch should still fail even when kubeconform schemas are skipped.
+		require.NoError(t, os.WriteFile(filepath.Join(".pallet", "gitconfig.yaml"), []byte(`apiVersion: github.coop.no/v1alpha1
+kind: RepositoryConfig
+metadata:
+  name: my-repo
+spec:
+  owner: unknown-team
+`), 0o600))
+		err := Validate()
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "does not match an owner")
+	})
+
+	t.Run("validates against local KUBERNETES_SCHEMAS_DIR", func(t *testing.T) {
+		dir := t.TempDir()
+		t.Chdir(dir)
+
+		schemasRoot := t.TempDir()
+		palletsSchemaDir := filepath.Join(schemasRoot, k8sschemas.SubdirPallets)
+		require.NoError(t, os.Mkdir(palletsSchemaDir, 0o755))
+		require.NoError(t, os.WriteFile(
+			filepath.Join(palletsSchemaDir, "repositoryconfig-github-v1alpha1.json"),
+			[]byte(`{
+  "type": "object",
+  "required": ["apiVersion", "kind", "metadata", "spec"],
+  "properties": {
+    "apiVersion": { "type": "string" },
+    "kind": { "type": "string" },
+    "metadata": { "type": "object" },
+    "spec": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "owner": { "type": "string" }
+      }
+    }
+  }
+}`),
+			0o600,
+		))
+
+		t.Setenv(k8sschemas.SkipEnv, "")
+		t.Setenv(k8sschemas.DirEnv, schemasRoot)
+
+		require.NoError(t, os.WriteFile("catalog-info.yaml", []byte(`apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: my-comp
+spec:
+  type: service
+  lifecycle: production
+  owner: team-a
+`), 0o600))
+		require.NoError(t, os.Mkdir(".pallet", 0o700))
+		require.NoError(t, os.WriteFile(filepath.Join(".pallet", "gitconfig.yaml"), []byte(`apiVersion: github.coop.no/v1alpha1
+kind: RepositoryConfig
+metadata:
+  name: my-repo
+spec:
+  owner: team-a
+`), 0o600))
+
+		require.NoError(t, Validate())
+	})
 }

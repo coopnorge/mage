@@ -30,6 +30,11 @@ jobs:
       - name: Setup coop-mage
         uses: $/.github/actions/setup-mage
 
+      - name: Setup kubernetes-schemas
+        uses: $/.github/actions/setup-kubernetes-schemas
+        with:
+          app-private-key: ${{ secrets.KUBERNETES_SCHEMAS_READER_APP_PEM }}
+
       - name: Kubernetes List Detected charts
         id: list
         run: coop-mage k8s:list

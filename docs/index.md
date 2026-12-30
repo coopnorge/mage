@@ -166,9 +166,12 @@ The repository also needs a `go.mod` with `github.com/coopnorge/mage` and
 `go get -tool github.com/magefile/mage`. See `magefiles/magefile.go` in
 `coopnorge/services-interfaces` for a working example.
 
-Validation checks the `.yaml` and `.yml` files directly in `.pallet` and fetches
-the schemas from `coopnorge/kubernetes-schemas` on GitHub, so it needs network
-access. Files in subdirectories of `.pallet` are not checked.
+Validation checks the `.yaml` and `.yml` files directly in `.pallet` against the
+schemas in `coopnorge/k8s-schemas` (cloned automatically via the
+`setup-kubernetes-schemas` action in CI, or into the local user cache directory
+when running locally; override with `KUBERNETES_SCHEMAS_DIR` or skip on
+public/fork runs with `KUBERNETES_SCHEMAS_SKIP=true`). Files in subdirectories
+of `.pallet` are not checked.
 
 ## Run CI
 

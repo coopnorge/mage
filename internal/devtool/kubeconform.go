@@ -3,6 +3,10 @@ package devtool
 import (
 	"fmt"
 	"os"
+	"path"
+	"path/filepath"
+	"slices"
+	"strings"
 
 	"github.com/coopnorge/mage/internal/core"
 	"github.com/hashicorp/go-version"
@@ -59,19 +63,27 @@ func (kf KubeConform) runNative(env map[string]string, workdir string, args ...s
 	return outs.printOut(), outs.printErr(), err
 }
 
-// DevtoolGo runs the devtool for Go
+// runInDocker runs kubeconform inside the pinned OCI image, mounting workdir
+// at /app and any local -schema-location / --schema-location directories read-only.
 func (kf KubeConform) runInDocker(env map[string]string, workdir string, args ...string) (string, string, error) {
 	devtool, err := getTool(ToolsDockerfile, "kubeconform")
 	if err != nil {
 		return "", "", err
 	}
 
-	//  kubeconform --strict -verbose  -schema-location "https://raw.githubusercontent.com/coopnorge/kubernetes-schemas/main/pallets/{{ .ResourceKind }}{{ .KindSuffix }}.json" .pallet/gitconfig.yaml
+	absWorkdir, err := filepath.Abs(workdir)
+	if err != nil {
+		return "", "", err
+	}
+
+	kfArgs := kf.addDefautsArgs(args...)
+	schemaMountArgs, kfArgs := kubeconformSchemaLocationMounts(absWorkdir, kfArgs)
 
 	dockerArgs := []string{
-		"--volume", fmt.Sprintf("%s:/app", workdir), // Mount the source code
+		"--volume", fmt.Sprintf("%s:/app", absWorkdir), // Mount the source code
 		"--workdir", "/app", // set workdir to where we want to run
 	}
+	dockerArgs = append(dockerArgs, schemaMountArgs...)
 
 	if env == nil {
 		env = map[string]string{}
@@ -86,12 +98,104 @@ func (kf KubeConform) runInDocker(env map[string]string, workdir string, args ..
 	}
 	runArgs = append(runArgs, dockerArgs...)
 	runArgs = append(runArgs, devtool.image)
-	runArgs = append(runArgs, kf.addDefautsArgs(args...)...)
+	runArgs = append(runArgs, kfArgs...)
 
 	outs := setupStdOutErr(true)
 	_, err = core.Exec(env, outs.StdOut, outs.StdErr, "docker", runArgs...)
 
 	return outs.printOut(), outs.printErr(), err
+}
+
+// kubeconformSchemaLocationMounts scans args for local -schema-location and
+// --schema-location paths, mounts their base directories read-only into the
+// container at /schemas-<n>, and rewrites the flags to point at the mounted
+// container paths. Remote URLs and "default" are left unchanged.
+func kubeconformSchemaLocationMounts(workdir string, args []string) ([]string, []string) {
+	rewritten := slices.Clone(args)
+	var volumeArgs []string
+	mounted := map[string]string{}
+
+	mountFor := func(raw string) (string, bool) {
+		if raw == "" || raw == "default" || strings.Contains(raw, "://") {
+			return raw, false
+		}
+
+		hostDir, suffix := splitSchemaLocation(workdir, raw)
+		info, err := os.Stat(hostDir)
+		if err != nil || !info.IsDir() {
+			return raw, false
+		}
+
+		containerDir, ok := mounted[hostDir]
+		if !ok {
+			containerDir = fmt.Sprintf("/schemas-%d", len(mounted))
+			mounted[hostDir] = containerDir
+			volumeArgs = append(volumeArgs, "--volume", fmt.Sprintf("%s:%s:ro", hostDir, containerDir))
+		}
+		if suffix == "" {
+			return containerDir, true
+		}
+		return path.Join(containerDir, filepath.ToSlash(suffix)), true
+	}
+
+	for i := 0; i < len(rewritten); i++ {
+		arg := rewritten[i]
+		if arg == "--" {
+			break
+		}
+		switch {
+		case (arg == "-schema-location" || arg == "--schema-location") && i+1 < len(rewritten):
+			if updated, ok := mountFor(rewritten[i+1]); ok {
+				rewritten[i+1] = updated
+			}
+			i++
+		case strings.HasPrefix(arg, "-schema-location="):
+			val := strings.TrimPrefix(arg, "-schema-location=")
+			if updated, ok := mountFor(val); ok {
+				rewritten[i] = "-schema-location=" + updated
+			}
+		case strings.HasPrefix(arg, "--schema-location="):
+			val := strings.TrimPrefix(arg, "--schema-location=")
+			if updated, ok := mountFor(val); ok {
+				rewritten[i] = "--schema-location=" + updated
+			}
+		}
+	}
+
+	return volumeArgs, rewritten
+}
+
+func splitSchemaLocation(workdir, raw string) (string, string) {
+	if idx := strings.Index(raw, "{{"); idx >= 0 {
+		prefix := raw[:idx]
+		lastSep := strings.LastIndexAny(prefix, "/\\")
+		var hostDir, suffix string
+		switch {
+		case lastSep > 0:
+			hostDir = raw[:lastSep]
+			suffix = raw[lastSep+1:]
+		case lastSep == 0:
+			hostDir = "/"
+			suffix = raw[1:]
+		default:
+			hostDir = "."
+			suffix = raw
+		}
+		if !filepath.IsAbs(hostDir) {
+			hostDir = filepath.Join(workdir, hostDir)
+		}
+		return filepath.Clean(hostDir), suffix
+	}
+
+	resolved := raw
+	if !filepath.IsAbs(resolved) {
+		resolved = filepath.Join(workdir, resolved)
+	}
+	resolved = filepath.Clean(resolved)
+	if info, err := os.Stat(resolved); err == nil && info.IsDir() {
+		return resolved, ""
+	}
+	return filepath.Dir(resolved), filepath.Base(resolved)
 }
 
 func (kf KubeConform) addDefautsArgs(args ...string) []string {

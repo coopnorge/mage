@@ -19,6 +19,7 @@ import (
 	"github.com/coopnorge/mage/internal/devtool"
 	"github.com/coopnorge/mage/internal/git"
 	"github.com/coopnorge/mage/internal/github"
+	"github.com/coopnorge/mage/internal/k8sschemas"
 )
 
 // SkipKubeScoreEnv is the environment variable that skips kube-score checks
@@ -353,9 +354,18 @@ func ValidateWithKubeConform(chart HelmChart) error {
 	if err != nil {
 		return err
 	}
+	schemaLoc, skipped, err := k8sschemas.ResolveLocation(k8sschemas.SubdirAPIPlatform)
+	if err != nil {
+		return err
+	}
 	args := []string{
 		"-schema-location", "default",
-		"--schema-location", "https://raw.githubusercontent.com/coopnorge/kubernetes-schemas/main/api-platform/{{ .ResourceKind }}{{ .KindSuffix }}.json",
+	}
+	if skipped {
+		fmt.Printf("Skipping Coop Kubernetes schemas for %s %s because %s is enabled\n", filepath.Base(chart.path), chart.env, k8sschemas.SkipEnv)
+		args = append(args, "-ignore-missing-schemas")
+	} else {
+		args = append(args, "--schema-location", schemaLoc)
 	}
 	files, err := core.ListFilesRecursively(dest, "*.yaml")
 	if err != nil {

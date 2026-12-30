@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/coopnorge/mage/internal/core"
+	"github.com/coopnorge/mage/internal/k8sschemas"
 	"github.com/magefile/mage/sh"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -283,13 +284,17 @@ func TestRenderHelmChart(t *testing.T) {
 }
 
 func TestKubeConform(t *testing.T) {
+	schemasRoot := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(schemasRoot, k8sschemas.SubdirAPIPlatform), 0o755))
+
 	tests := []struct {
 		name    string
 		chart   HelmChart
+		skip    bool
 		wantErr bool
 	}{
 		{
-			name: "KubeConform should pass",
+			name: "KubeConform should pass with local schemas dir",
 			chart: HelmChart{
 				env:        "staging",
 				path:       "internal/kubernetes/testdata/repo/infrastructure/kubernetes/helm/charts/charta",
@@ -298,7 +303,7 @@ func TestKubeConform(t *testing.T) {
 			wantErr: false,
 		},
 		{
-			name: "KubeConform should fail",
+			name: "KubeConform should fail with local schemas dir",
 			chart: HelmChart{
 				env:        "production",
 				path:       "internal/kubernetes/testdata/repo/infrastructure/kubernetes/helm/charts/charta",
@@ -306,10 +311,27 @@ func TestKubeConform(t *testing.T) {
 			},
 			wantErr: true,
 		},
+		{
+			name: "KubeConform should pass when Coop schemas are skipped",
+			chart: HelmChart{
+				env:        "staging",
+				path:       "internal/kubernetes/testdata/repo/infrastructure/kubernetes/helm/charts/charta",
+				valueFiles: []string{"values.yaml", "values-staging.yaml"},
+			},
+			skip:    true,
+			wantErr: false,
+		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			if tt.skip {
+				t.Setenv(k8sschemas.SkipEnv, "true")
+				t.Setenv(k8sschemas.DirEnv, "")
+			} else {
+				t.Setenv(k8sschemas.SkipEnv, "")
+				t.Setenv(k8sschemas.DirEnv, schemasRoot)
+			}
 			err := ValidateWithKubeConform(tt.chart)
 			if tt.wantErr {
 				assert.Error(t, err, tt.name)
