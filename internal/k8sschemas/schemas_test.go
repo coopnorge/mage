@@ -5,7 +5,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -291,17 +294,27 @@ func TestDefaultSyncLocalRepo(t *testing.T) {
 	require.NoError(t, defaultSyncLocalRepo(cacheDir, CapabilitiesFilename))
 	assert.FileExists(t, filepath.Join(cacheDir, CapabilitiesFilename))
 
+	// Refreshing when upstream has not changed leaves tracked files untouched.
+	capPath := filepath.Join(cacheDir, CapabilitiesFilename)
+	past := time.Now().Add(-10 * time.Minute).Truncate(time.Second)
+	require.NoError(t, os.Chtimes(capPath, past, past))
+	require.NoError(t, defaultSyncLocalRepo(cacheDir, CapabilitiesFilename))
+	infoAfterNoopRefresh, err := os.Stat(capPath)
+	require.NoError(t, err)
+	assert.Equal(t, past, infoAfterNoopRefresh.ModTime().Truncate(time.Second))
+
 	// Break remote to simulate offline mode: existing cached path succeeds with warning,
 	// missing required path returns an error.
 	require.NoError(t, os.RemoveAll(remoteDir))
 	require.NoError(t, defaultSyncLocalRepo(cacheDir, CapabilitiesFilename))
 
-	err := defaultSyncLocalRepo(cacheDir, SubdirAPIPlatform)
+	err = defaultSyncLocalRepo(cacheDir, SubdirAPIPlatform)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "failed to refresh cached kubernetes-schemas")
 
-	// When both clone URLs fail, cacheDir is cleaned up.
-	failedCacheDir := filepath.Join(tmpDir, "failed-cache", "k8s-schemas")
+	// When both clone URLs fail, cacheDir and staging directories are cleaned up.
+	failedParent := filepath.Join(tmpDir, "failed-cache")
+	failedCacheDir := filepath.Join(failedParent, "k8s-schemas")
 	defaultHTTPSRepoURL = filepath.Join(tmpDir, "missing-https.git")
 	defaultSSHRepoURL = filepath.Join(tmpDir, "missing-ssh.git")
 	err = defaultSyncLocalRepo(failedCacheDir, SubdirPallets)
@@ -309,4 +322,114 @@ func TestDefaultSyncLocalRepo(t *testing.T) {
 	assert.Contains(t, err.Error(), "failed to clone coopnorge/k8s-schemas")
 	_, statErr := os.Stat(failedCacheDir)
 	assert.True(t, errors.Is(statErr, os.ErrNotExist))
+	entries, err := os.ReadDir(failedParent)
+	require.NoError(t, err)
+	for _, entry := range entries {
+		assert.False(t, strings.HasPrefix(entry.Name(), ".k8s-schemas-clone-"), "unexpected leftover staging dir %q", entry.Name())
+	}
+}
+
+func TestAcquireCacheLockSerializesAccess(t *testing.T) {
+	cacheDir := filepath.Join(t.TempDir(), "k8s-schemas")
+	unlockFirst, err := acquireCacheLock(cacheDir)
+	require.NoError(t, err)
+
+	acquiredSecond := make(chan struct{})
+	errCh := make(chan error, 1)
+	go func() {
+		unlockSecond, lockErr := acquireCacheLock(cacheDir)
+		if lockErr != nil {
+			errCh <- lockErr
+			return
+		}
+		close(acquiredSecond)
+		errCh <- unlockSecond()
+	}()
+
+	select {
+	case <-acquiredSecond:
+		t.Fatal("second lock acquisition succeeded while first lock was held")
+	case <-time.After(100 * time.Millisecond):
+	}
+
+	require.NoError(t, unlockFirst())
+
+	select {
+	case <-acquiredSecond:
+	case <-time.After(5 * time.Second):
+		t.Fatal("second lock acquisition did not proceed after first lock was released")
+	}
+	require.NoError(t, <-errCh)
+}
+
+func TestDefaultSyncLocalRepoConcurrentProcesses(t *testing.T) {
+	tmpDir := t.TempDir()
+	remoteDir := filepath.Join(tmpDir, "remote.git")
+	workDir := filepath.Join(tmpDir, "work")
+	require.NoError(t, os.MkdirAll(remoteDir, 0o755))
+	require.NoError(t, os.MkdirAll(workDir, 0o755))
+
+	runGit(t, remoteDir, "init", "--bare", "--initial-branch=main")
+	runGit(t, workDir, "init", "--initial-branch=main")
+	runGit(t, workDir, "remote", "add", "origin", remoteDir)
+	require.NoError(t, os.MkdirAll(filepath.Join(workDir, SubdirPallets), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(workDir, SubdirPallets, "v1.json"), []byte("{}\n"), 0o600))
+	runGit(t, workDir, "add", ".")
+	runGit(t, workDir, "commit", "-m", "initial")
+	runGit(t, workDir, "push", "-u", "origin", "main")
+
+	cacheParent := filepath.Join(tmpDir, "shared-cache")
+	cacheDir := filepath.Join(cacheParent, "k8s-schemas")
+
+	const workers = 4
+	var wg sync.WaitGroup
+	errs := make([]error, workers)
+	outputs := make([]string, workers)
+
+	for i := range workers {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			cmd := exec.Command(os.Args[0], "-test.run=^TestDefaultSyncLocalRepoHelperProcess$")
+			cmd.Env = append(os.Environ(),
+				"K8S_SCHEMAS_SYNC_HELPER=1",
+				"K8S_SCHEMAS_HELPER_REMOTE="+remoteDir,
+				"K8S_SCHEMAS_HELPER_CACHE="+cacheDir,
+			)
+			out, cmdErr := cmd.CombinedOutput()
+			outputs[idx] = string(out)
+			errs[idx] = cmdErr
+		}(i)
+	}
+	wg.Wait()
+
+	for i := range workers {
+		require.NoError(t, errs[i], "worker %d failed: %s", i, outputs[i])
+	}
+	assert.FileExists(t, filepath.Join(cacheDir, SubdirPallets, "v1.json"))
+
+	entries, err := os.ReadDir(cacheParent)
+	require.NoError(t, err)
+	for _, entry := range entries {
+		assert.False(t, strings.HasPrefix(entry.Name(), ".k8s-schemas-clone-"), "unexpected leftover staging dir %q", entry.Name())
+	}
+}
+
+func TestDefaultSyncLocalRepoHelperProcess(t *testing.T) {
+	if os.Getenv("K8S_SCHEMAS_SYNC_HELPER") != "1" {
+		return
+	}
+	remoteDir := os.Getenv("K8S_SCHEMAS_HELPER_REMOTE")
+	cacheDir := os.Getenv("K8S_SCHEMAS_HELPER_CACHE")
+
+	origHTTPS := defaultHTTPSRepoURL
+	origSSH := defaultSSHRepoURL
+	t.Cleanup(func() {
+		defaultHTTPSRepoURL = origHTTPS
+		defaultSSHRepoURL = origSSH
+	})
+	defaultHTTPSRepoURL = remoteDir
+	defaultSSHRepoURL = remoteDir
+
+	require.NoError(t, defaultSyncLocalRepo(cacheDir, SubdirPallets))
 }

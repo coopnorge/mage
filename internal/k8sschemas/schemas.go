@@ -4,6 +4,7 @@ package k8sschemas
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -173,7 +174,17 @@ func ensureLocalRepoSynced(cacheDir, requiredRelPath string) error {
 	return nil
 }
 
-func defaultSyncLocalRepo(cacheDir, requiredRelPath string) error {
+func defaultSyncLocalRepo(cacheDir, requiredRelPath string) (err error) {
+	unlock, lockErr := acquireCacheLock(cacheDir)
+	if lockErr != nil {
+		return fmt.Errorf("locking kubernetes-schemas cache %s: %w", cacheDir, lockErr)
+	}
+	defer func() {
+		if unlockErr := unlock(); unlockErr != nil {
+			err = errors.Join(err, fmt.Errorf("unlocking kubernetes-schemas cache %s: %w", cacheDir, unlockErr))
+		}
+	}()
+
 	gitEnv := map[string]string{
 		"GIT_TERMINAL_PROMPT": "0",
 	}
@@ -189,33 +200,40 @@ func defaultSyncLocalRepo(cacheDir, requiredRelPath string) error {
 		return nil
 	}
 
-	if err := os.MkdirAll(filepath.Dir(cacheDir), 0o755); err != nil {
-		return fmt.Errorf("creating kubernetes-schemas cache parent directory: %w", err)
+	stageParent, err := os.MkdirTemp(filepath.Dir(cacheDir), ".k8s-schemas-clone-*")
+	if err != nil {
+		return fmt.Errorf("creating kubernetes-schemas staging directory: %w", err)
 	}
+	defer func() {
+		if removeErr := os.RemoveAll(stageParent); removeErr != nil {
+			fmt.Printf("WARNING: unable to clean kubernetes-schemas staging directory %s: %v\n", stageParent, removeErr)
+		}
+	}()
+
+	stageRepo := filepath.Join(stageParent, "repo")
+	httpsErr := cloneRepo(gitEnv, defaultHTTPSRepoURL, stageRepo)
+	if httpsErr != nil {
+		if err := os.RemoveAll(stageRepo); err != nil {
+			return fmt.Errorf("cleaning kubernetes-schemas staging directory %s after failed HTTPS clone: %w", stageRepo, err)
+		}
+		sshErr := cloneRepo(gitEnv, defaultSSHRepoURL, stageRepo)
+		if sshErr != nil {
+			return fmt.Errorf(
+				"failed to clone coopnorge/k8s-schemas (tried HTTPS and SSH); authenticate with GitHub (gh auth login or SSH key) or set %s to a local checkout: https error: %w; ssh error: %w",
+				DirEnv, httpsErr, sshErr,
+			)
+		}
+	}
+
+	// Remove any non-git leftover at cacheDir (for example an empty directory)
+	// before atomically publishing the completed clone.
 	if err := os.RemoveAll(cacheDir); err != nil {
 		return fmt.Errorf("cleaning kubernetes-schemas cache directory %s: %w", cacheDir, err)
 	}
-
-	httpsErr := cloneRepo(gitEnv, defaultHTTPSRepoURL, cacheDir)
-	if httpsErr == nil {
-		return nil
+	if err := os.Rename(stageRepo, cacheDir); err != nil {
+		return fmt.Errorf("publishing kubernetes-schemas cache directory %s: %w", cacheDir, err)
 	}
-
-	if err := os.RemoveAll(cacheDir); err != nil {
-		return fmt.Errorf("cleaning kubernetes-schemas cache directory %s after failed HTTPS clone: %w", cacheDir, err)
-	}
-	sshErr := cloneRepo(gitEnv, defaultSSHRepoURL, cacheDir)
-	if sshErr == nil {
-		return nil
-	}
-	if removeErr := os.RemoveAll(cacheDir); removeErr != nil {
-		fmt.Printf("WARNING: unable to clean kubernetes-schemas cache directory %s after failed SSH clone: %v\n", cacheDir, removeErr)
-	}
-
-	return fmt.Errorf(
-		"failed to clone coopnorge/k8s-schemas (tried HTTPS and SSH); authenticate with GitHub (gh auth login or SSH key) or set %s to a local checkout: https error: %w; ssh error: %w",
-		DirEnv, httpsErr, sshErr,
-	)
+	return nil
 }
 
 func cloneRepo(env map[string]string, repoURL, dest string) error {
@@ -232,12 +250,25 @@ func refreshLocalRepo(env map[string]string, repoDir string) error {
 	if _, err := core.Exec(env, &stdout, &stderr, "git", "-C", repoDir, "fetch", "--depth", "1", "origin", "main"); err != nil {
 		return formatGitError(err, &stdout, &stderr)
 	}
+	headSHA, headErr := gitRevParse(env, repoDir, "HEAD")
+	fetchSHA, fetchErr := gitRevParse(env, repoDir, "FETCH_HEAD")
+	if headErr == nil && fetchErr == nil && headSHA != "" && headSHA == fetchSHA {
+		return nil
+	}
 	stdout.Reset()
 	stderr.Reset()
 	if _, err := core.Exec(env, &stdout, &stderr, "git", "-C", repoDir, "reset", "--hard", "FETCH_HEAD"); err != nil {
 		return formatGitError(err, &stdout, &stderr)
 	}
 	return nil
+}
+
+func gitRevParse(env map[string]string, repoDir, rev string) (string, error) {
+	var stdout, stderr bytes.Buffer
+	if _, err := core.Exec(env, &stdout, &stderr, "git", "-C", repoDir, "rev-parse", rev); err != nil {
+		return "", formatGitError(err, &stdout, &stderr)
+	}
+	return strings.TrimSpace(stdout.String()), nil
 }
 
 func formatGitError(err error, stdout, stderr *bytes.Buffer) error {
