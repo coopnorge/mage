@@ -121,6 +121,10 @@ func kubeconformSchemaLocationMounts(workdir string, args []string) ([]string, [
 		}
 
 		hostDir, suffix := splitSchemaLocation(workdir, raw)
+		if filepath.Dir(hostDir) == hostDir {
+			// Never bind-mount the host filesystem root into the container.
+			return raw, false
+		}
 		info, err := os.Stat(hostDir)
 		if err != nil || !info.IsDir() {
 			return raw, false
@@ -133,6 +137,9 @@ func kubeconformSchemaLocationMounts(workdir string, args []string) ([]string, [
 			volumeArgs = append(volumeArgs, "--volume", fmt.Sprintf("%s:%s:ro", hostDir, containerDir))
 		}
 		if suffix == "" {
+			if strings.HasSuffix(raw, "/") || strings.HasSuffix(raw, "\\") {
+				return containerDir + "/", true
+			}
 			return containerDir, true
 		}
 		return path.Join(containerDir, filepath.ToSlash(suffix)), true

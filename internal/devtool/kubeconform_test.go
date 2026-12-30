@@ -67,6 +67,24 @@ func TestKubeconformSchemaLocationMounts(t *testing.T) {
 			wantVolumeArgs: nil,
 			wantArgs:       []string{"--", "--schema-location", filepath.Join(apiSchemasDir, tpl)},
 		},
+		{
+			name:           "root filesystem template is never mounted",
+			args:           []string{"--schema-location", "/" + tpl},
+			wantVolumeArgs: nil,
+			wantArgs:       []string{"--schema-location", "/" + tpl},
+		},
+		{
+			name:           "plain directory preserves trailing slash",
+			args:           []string{"--schema-location", apiSchemasDir + "/"},
+			wantVolumeArgs: []string{"--volume", fmt.Sprintf("%s:/schemas-0:ro", apiSchemasDir)},
+			wantArgs:       []string{"--schema-location", "/schemas-0/"},
+		},
+		{
+			name:           "single local schema file mounts parent directory",
+			args:           []string{"--schema-location", filepath.Join(apiSchemasDir, "custom.json")},
+			wantVolumeArgs: []string{"--volume", fmt.Sprintf("%s:/schemas-0:ro", apiSchemasDir)},
+			wantArgs:       []string{"--schema-location", "/schemas-0/custom.json"},
+		},
 	}
 
 	for _, tt := range tests {
