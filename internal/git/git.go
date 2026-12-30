@@ -109,13 +109,13 @@ func DiffToTagPattern(releasePrefix string) ([]string, error) {
 		if err != nil {
 			return nil, fmt.Errorf("getting releases from github failed: %w", err)
 		}
-		// if no relelease is found, use CHANGES from dorny path filter. next release should
+		// if no release is found, use CHANGES from dorny path filter. next release should
 		// create release.
 		// TODO: implement native model to do changes against github api
 		if releaseRef == "" {
 			changedFilesFromEnv, ok := os.LookupEnv("CHANGES")
 			if !ok {
-				return nil, fmt.Errorf("the environment varariable $CHANGES is required but not found. This is required to detect changes on main")
+				return nil, fmt.Errorf("the environment variable $CHANGES is required but not found. This is required to detect changes on main")
 			}
 			changedFiles = strings.Split(changedFilesFromEnv, ",")
 			return changedFiles, nil
@@ -123,7 +123,7 @@ func DiffToTagPattern(releasePrefix string) ([]string, error) {
 		ref = releaseRef
 		releaseCommit, err := getCommitFromTag(releaseRef)
 		if err != nil {
-			return nil, fmt.Errorf("unable to commit from tag %s: %w", releaseRef, err)
+			return nil, fmt.Errorf("unable to get commit from tag %s: %w", releaseRef, err)
 		}
 		createdAt, err := getTimeStampOfCommit(releaseCommit)
 		if err != nil {
@@ -131,7 +131,7 @@ func DiffToTagPattern(releasePrefix string) ([]string, error) {
 		}
 		currentCommit, err := getTimeStampOfCurrentCommit()
 		if err != nil {
-			return nil, fmt.Errorf("failed to get timetamp of current commit: %w ", err)
+			return nil, fmt.Errorf("failed to get timestamp of current commit: %w ", err)
 		}
 		if currentCommit.Before(createdAt) || currentCommit.Equal(createdAt) {
 			return nil, fmt.Errorf("current commit creation date (%s) is created before or is equal the most recent release %s (%s)", currentCommit.String(), ref, createdAt.String())

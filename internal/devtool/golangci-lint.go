@@ -18,7 +18,7 @@ import (
 // golangciLintFile is the name of the configuration
 const golangciLintFile = ".golangci-lint.yaml"
 
-// GoLangCILint holds the devtool for golnagci lint
+// GoLangCILint holds the devtool for golangci lint
 type GoLangCILint struct{}
 
 // Run runs the Go devtool
