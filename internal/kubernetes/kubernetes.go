@@ -360,18 +360,24 @@ func ValidateWithKubeConform(chart HelmChart) error {
 	if err != nil {
 		return err
 	}
+	files, err := core.ListFilesRecursively(dest, "*.yaml")
+	if err != nil {
+		return err
+	}
 	args := []string{
 		"-schema-location", "default",
 	}
 	if skipped {
+		skipGVKs, err := collectCustomResourceSkipGVKs(dest, files)
+		if err != nil {
+			return err
+		}
 		fmt.Printf("Skipping Coop Kubernetes schemas for %s %s because %s is enabled\n", filepath.Base(chart.path), chart.env, k8sschemas.SkipEnv)
-		args = append(args, "-ignore-missing-schemas")
+		if len(skipGVKs) > 0 {
+			args = append(args, "-skip", strings.Join(skipGVKs, ","))
+		}
 	} else {
 		args = append(args, "--schema-location", schemaLoc)
-	}
-	files, err := core.ListFilesRecursively(dest, "*.yaml")
-	if err != nil {
-		return err
 	}
 	args = append(args, files...)
 	github.StartLogGroup("kubeconform")
