@@ -64,7 +64,12 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Configure access to internal and private GitHub repos
-        run: git config --global url."https://${{ secrets.REVIEWBOT_GITHUB_TOKEN }}:x-oauth-basic@github.com/coopnorge".insteadOf "https://github.com/coopnorge"
+        env:
+          REVIEWBOT_GITHUB_TOKEN: ${{ secrets.REVIEWBOT_GITHUB_TOKEN }}
+        run: |
+          if [ -n "$REVIEWBOT_GITHUB_TOKEN" ]; then
+            git config --global url."https://${REVIEWBOT_GITHUB_TOKEN}:x-oauth-basic@github.com/coopnorge".insteadOf "https://github.com/coopnorge"
+          fi
       - name: Authenticate with GCP
         id: gcp-auth
         if: ${{ inputs.push && inputs.push-oci-image }}

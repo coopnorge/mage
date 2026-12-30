@@ -22,6 +22,7 @@ jobs:
 
       - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         id: app-token
+        if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
         with:
           client-id: Iv23liFKpdpVm7O1CJiq
           private-key: ${{ secrets.MAGE_CATALOGINFO_APP_PEM }}
@@ -30,5 +31,6 @@ jobs:
       - name: Catalog Info Validation
         id: validate
         env:
-          GITHUB_TOKEN: ${{ steps.app-token.outputs.token }}
+          GITHUB_TOKEN: ${{ steps.app-token.outputs.token || secrets.GITHUB_TOKEN }}
+          CATALOGINFO_SKIP_GITHUB_TEAM_VALIDATION: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
         run: coop-mage catalogInfo:validate
