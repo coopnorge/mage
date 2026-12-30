@@ -1,0 +1,101 @@
+# yaml-language-server: $schema=https://json.schemastore.org/github-action.json
+name: setup kubernetes-schemas
+description: |
+  Clones coopnorge/k8s-schemas into a temporary directory outside the
+  workspace and exports KUBERNETES_SCHEMAS_DIR for kubeconform validation.
+
+  On public repositories and pull requests from external forks (where
+  private/internal organization secrets are intentionally unavailable), this
+  action skips cloning and exports KUBERNETES_SCHEMAS_SKIP=true so public CI
+  runs succeed without exposing internal credentials or schemas.
+
+  On private and internal repositories (non-fork events), the action fails
+  closed if app-private-key is empty so misconfigured workflows cannot silently
+  bypass schema validation.
+
+inputs:
+  app-private-key:
+    description: >-
+      PEM private key for the kubernetes-schemas-reader GitHub App
+      (e.g. secrets.KUBERNETES_SCHEMAS_READER_APP_PEM). Leave empty on public
+      repositories or external fork pull requests.
+    required: false
+    default: ""
+  client-id:
+    description: Client ID for the kubernetes-schemas-reader GitHub App.
+    required: false
+    default: "Iv23liPMTcXCl7iWFHwX"
+
+runs:
+  using: composite
+  steps:
+    - name: Determine kubernetes-schemas checkout mode
+      id: mode
+      shell: bash
+      env:
+        EVENT_NAME: ${{ github.event_name }}
+        REPOSITORY: ${{ github.repository }}
+        REPO_VISIBILITY: ${{ github.event.repository.visibility }}
+        REPO_PRIVATE: ${{ github.event.repository.private }}
+        PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        HAS_PRIVATE_KEY: ${{ inputs.app-private-key != '' }}
+      run: |
+        set -euo pipefail
+
+        if [[ "$REPO_VISIBILITY" == "public" || "$REPO_PRIVATE" == "false" ]]; then
+          echo "Skipping coopnorge/k8s-schemas checkout for public repository ${REPOSITORY}"
+          echo "KUBERNETES_SCHEMAS_SKIP=true" >> "$GITHUB_ENV"
+          echo "checkout=false" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+
+        if [[ ("$EVENT_NAME" == "pull_request" || "$EVENT_NAME" == "pull_request_target") && "$PR_HEAD_REPO" != "$REPOSITORY" ]]; then
+          echo "Skipping coopnorge/k8s-schemas checkout for external fork pull request (${PR_HEAD_REPO})"
+          echo "KUBERNETES_SCHEMAS_SKIP=true" >> "$GITHUB_ENV"
+          echo "checkout=false" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+
+        if [[ "$HAS_PRIVATE_KEY" != "true" ]]; then
+          echo "::error::KUBERNETES_SCHEMAS_READER_APP_PEM is not available for ${REPOSITORY}. Ensure the caller workflow passes 'secrets: inherit'."
+          exit 1
+        fi
+
+        echo "checkout=true" >> "$GITHUB_OUTPUT"
+
+    - name: Create token for k8s-schemas
+      id: app-token
+      if: steps.mode.outputs.checkout == 'true'
+      uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+      with:
+        client-id: ${{ inputs.client-id }}
+        private-key: ${{ inputs.app-private-key }}
+        owner: coopnorge
+        repositories: k8s-schemas
+
+    - name: Clone coopnorge/k8s-schemas
+      if: steps.mode.outputs.checkout == 'true'
+      shell: bash
+      env:
+        SCHEMAS_TOKEN: ${{ steps.app-token.outputs.token }}
+        SCHEMAS_DIR: ${{ runner.temp }}/k8s-schemas
+      run: |
+        set -euo pipefail
+
+        rm -rf "$SCHEMAS_DIR"
+        AUTH_HEADER=$(printf 'x-access-token:%s' "$SCHEMAS_TOKEN" | base64 | tr -d '\n')
+        echo "::add-mask::${AUTH_HEADER}"
+
+        # Ignore global/system git config so prior url.*.insteadOf rewrites
+        # (for example REVIEWBOT_GITHUB_TOKEN in mage.yaml) cannot collide with
+        # the scoped GitHub App token passed via GIT_CONFIG_* env vars.
+        GIT_CONFIG_NOSYSTEM=1 \
+          GIT_CONFIG_GLOBAL=/dev/null \
+          GIT_CONFIG_COUNT=1 \
+          GIT_CONFIG_KEY_0="http.https://github.com/.extraheader" \
+          GIT_CONFIG_VALUE_0="AUTHORIZATION: basic ${AUTH_HEADER}" \
+          git clone --depth 1 --branch main --single-branch \
+          https://github.com/coopnorge/k8s-schemas.git "$SCHEMAS_DIR"
+
+        rm -rf "${SCHEMAS_DIR}/.git"
+        echo "KUBERNETES_SCHEMAS_DIR=${SCHEMAS_DIR}" >> "$GITHUB_ENV"

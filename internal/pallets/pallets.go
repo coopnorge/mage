@@ -14,12 +14,14 @@ import (
 	"github.com/coopnorge/mage/internal/core"
 	"github.com/coopnorge/mage/internal/devtool"
 	"github.com/coopnorge/mage/internal/git"
+	"github.com/coopnorge/mage/internal/k8sschemas"
 	"gopkg.in/yaml.v3"
 )
 
 var kubeconform devtool.KubeConform
 
-// Validate submits policy file to policy-bot docker app to validate it
+// Validate validates pallet YAML files in .pallet against catalog-info owners
+// and the Coop pallet JSON schemas using kubeconform.
 func Validate() error {
 	palletList, err := getPalletFiles()
 	if err != nil {
@@ -32,22 +34,22 @@ func Validate() error {
 		return err
 	}
 
-	// palletMountPath := "./.pallet"
-	// dockerArgs := []string{
-	// 	"--volume", fmt.Sprintf("%s:%s", palletMountPath, "/.pallet"),
-	// 	"--workdir", "/",
-	// }
-	// //  kubeconform --strict -verbose  -schema-location "https://raw.githubusercontent.com/coopnorge/kubernetes-schemas/main/pallets/{{ .ResourceKind }}{{ .KindSuffix }}.json" .pallet/gitconfig.yaml
-	//
-	// cmd := "--strict"
+	schemaLoc, skipped, err := k8sschemas.ResolveLocation(k8sschemas.SubdirPallets)
+	if err != nil {
+		return err
+	}
+	if skipped {
+		fmt.Printf("Skipping pallet kubeconform schema validation because %s is enabled\n", k8sschemas.SkipEnv)
+		return nil
+	}
+
 	args := []string{
 		"--schema-location",
-		"https://raw.githubusercontent.com/coopnorge/kubernetes-schemas/main/pallets/{{ .ResourceKind }}{{ .KindSuffix }}.json",
+		schemaLoc,
 	}
 	args = append(args, palletList...)
 	_, _, err = kubeconform.Run(nil, ".", args...)
 	return err
-	// return devtool.Run("kubeconform", dockerArgs, cmd, args...)
 }
 
 // HasChanges checks if the current branch has policy bot config file changes

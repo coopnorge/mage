@@ -1,0 +1,23 @@
+{
+  "type": "object",
+  "required": ["apiVersion", "kind", "metadata", "spec"],
+  "properties": {
+    "apiVersion": { "type": "string" },
+    "kind": { "type": "string" },
+    "metadata": { "type": "object" },
+    "spec": {
+      "type": "object",
+      "properties": {
+        "owner": { "type": "string" },
+        "description": { "type": "string" },
+        "branches": {
+          "type": "object",
+          "properties": {
+            "default": { "type": "string" },
+            "protection": { "type": "array" }
+          }
+        }
+      }
+    }
+  }
+}

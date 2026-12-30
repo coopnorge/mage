@@ -220,6 +220,10 @@ jobs:
     needs: ["detect-changes"]
     if: ${{  needs.detect-changes.outputs.pallets == 'true'  }}
     uses: ./.github/workflows/reusable-pallets.yaml
+    permissions:
+      contents: read
+      pull-requests: read
+    secrets: inherit
 
   catalog-info:
     name: Catalog Info
@@ -242,3 +246,4 @@ jobs:
       contents: read
       pull-requests: write
       issues: write
+    secrets: inherit

@@ -102,6 +102,11 @@ jobs:
       - name: Setup coop-mage
         uses: $/.github/actions/setup-mage
 
+      - name: Setup kubernetes-schemas
+        uses: $/.github/actions/setup-kubernetes-schemas
+        with:
+          app-private-key: ${{ secrets.KUBERNETES_SCHEMAS_READER_APP_PEM }}
+
       - name: Install OpenTofu
         if: ${{ inputs.opentofu-version != '' }}
         uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2

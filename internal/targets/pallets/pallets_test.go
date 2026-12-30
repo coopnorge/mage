@@ -2,9 +2,11 @@ package pallets
 
 import (
 	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/coopnorge/mage/internal/core"
+	"github.com/coopnorge/mage/internal/k8sschemas"
 	"github.com/coopnorge/mage/internal/targets/testhelpers"
 	"github.com/magefile/mage/sh"
 	"github.com/stretchr/testify/assert"
@@ -39,9 +41,14 @@ func TestPalletTargets(t *testing.T) {
 	}
 
 	goModuleFactory := testhelpers.CreateGoModuleFactory(t)
+	schemasDir, err := filepath.Abs("testdata/schemas")
+	require.NoError(t, err)
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv(k8sschemas.SkipEnv, "false")
+			t.Setenv(k8sschemas.DirEnv, schemasDir)
+
 			// create isolated temp project
 			dir, cleanup, err := core.MkdirTemp()
 			require.NoError(t, err)
