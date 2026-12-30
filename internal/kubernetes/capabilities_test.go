@@ -47,10 +47,11 @@ func TestClusterCapabilitiesForEnv(t *testing.T) {
 		{name: "alias api-dev", env: "api-dev", want: caps.Clusters["api-platform-dev"]},
 		{name: "alias management", env: "management", want: caps.Clusters["management-prod"]},
 		{name: "alias management-production", env: "management-production", want: caps.Clusters["management-prod"]},
-		{name: "alias multigateway", env: "multigateway", want: caps.Clusters["multigateway-dev"]},
+		{name: "alias mgw-dev", env: "mgw-dev", want: caps.Clusters["multigateway-dev"]},
 		{name: "alias multigw-dev", env: "multigw-dev", want: caps.Clusters["multigateway-dev"]},
 		{name: "alias multigw-platform-dev", env: "multigw-platform-dev", want: caps.Clusters["multigateway-dev"]},
 		{name: "alias multigwdev", env: "multigwdev", want: caps.Clusters["multigateway-dev"]},
+		{name: "unqualified multigateway falls back to baseline", env: "multigateway", want: caps.Baseline},
 		{name: "generic env falls back to baseline", env: "staging", want: caps.Baseline},
 		{name: "default env falls back to baseline", env: "default", want: caps.Baseline},
 	}
