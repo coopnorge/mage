@@ -41,15 +41,14 @@ const (
 	// SchemaFilenameTemplate is the kubeconform filename template used in
 	// coopnorge/k8s-schemas.
 	SchemaFilenameTemplate = "{{ .ResourceKind }}{{ .KindSuffix }}.json"
-
-	defaultHTTPSRepoURL = "https://github.com/coopnorge/k8s-schemas.git"
-	defaultSSHRepoURL   = "git@github.com:coopnorge/k8s-schemas.git"
 )
 
 var (
-	localSyncMu   sync.Mutex
-	syncedDirs    = map[string]bool{}
-	syncLocalRepo = defaultSyncLocalRepo
+	localSyncMu         sync.Mutex
+	syncedDirs          = map[string]bool{}
+	syncLocalRepo       = defaultSyncLocalRepo
+	defaultHTTPSRepoURL = "https://github.com/coopnorge/k8s-schemas.git"
+	defaultSSHRepoURL   = "git@github.com:coopnorge/k8s-schemas.git"
 )
 
 // Skip reports whether Coop internal Kubernetes schemas should be skipped.
@@ -67,11 +66,15 @@ func Skip() bool {
 //  3. In CI without KUBERNETES_SCHEMAS_DIR, returns an error (fail closed).
 //  4. Outside CI, clones or refreshes coopnorge/k8s-schemas in the user cache dir.
 func ResolveLocation(subdir string) (string, bool, error) {
-	root, skipped, err := resolveRoot(subdir)
+	cleaned, err := cleanRelativePath(subdir)
+	if err != nil {
+		return "", false, err
+	}
+	root, skipped, err := resolveRoot(cleaned)
 	if err != nil || skipped {
 		return "", skipped, err
 	}
-	loc, err := schemaLocationForDir(root, subdir)
+	loc, err := schemaLocationForDir(root, cleaned)
 	return loc, false, err
 }
 
@@ -79,11 +82,15 @@ func ResolveLocation(subdir string) (string, bool, error) {
 // coopnorge/k8s-schemas (for example CapabilitiesFilename), using the same
 // resolution and skip rules as ResolveLocation.
 func ResolveFile(relPath string) (string, bool, error) {
-	root, skipped, err := resolveRoot(relPath)
+	cleaned, err := cleanRelativePath(relPath)
+	if err != nil {
+		return "", false, err
+	}
+	root, skipped, err := resolveRoot(cleaned)
 	if err != nil || skipped {
 		return "", skipped, err
 	}
-	fullPath := filepath.Join(root, relPath)
+	fullPath := filepath.Join(root, cleaned)
 	info, err := os.Stat(fullPath)
 	if err != nil {
 		return "", false, fmt.Errorf("kubernetes schemas file %q is not accessible: %w", fullPath, err)
@@ -92,6 +99,14 @@ func ResolveFile(relPath string) (string, bool, error) {
 		return "", false, fmt.Errorf("kubernetes schemas path %q is a directory, expected a file", fullPath)
 	}
 	return fullPath, false, nil
+}
+
+func cleanRelativePath(rel string) (string, error) {
+	cleaned := filepath.Clean(strings.TrimSpace(rel))
+	if cleaned == "" || cleaned == "." || !filepath.IsLocal(cleaned) {
+		return "", fmt.Errorf("invalid kubernetes schemas relative path %q", rel)
+	}
+	return cleaned, nil
 }
 
 func resolveRoot(requiredRelPath string) (string, bool, error) {
@@ -193,6 +208,9 @@ func defaultSyncLocalRepo(cacheDir, requiredRelPath string) error {
 	if sshErr == nil {
 		return nil
 	}
+	if removeErr := os.RemoveAll(cacheDir); removeErr != nil {
+		fmt.Printf("WARNING: unable to clean kubernetes-schemas cache directory %s after failed SSH clone: %v\n", cacheDir, removeErr)
+	}
 
 	return fmt.Errorf(
 		"failed to clone coopnorge/k8s-schemas (tried HTTPS and SSH); authenticate with GitHub (gh auth login or SSH key) or set %s to a local checkout: https error: %w; ssh error: %w",
@@ -204,7 +222,7 @@ func cloneRepo(env map[string]string, repoURL, dest string) error {
 	var stdout, stderr bytes.Buffer
 	_, err := core.Exec(env, &stdout, &stderr, "git", "clone", "--depth", "1", "--branch", "main", "--single-branch", repoURL, dest)
 	if err != nil {
-		return fmt.Errorf("%w (%s)", err, strings.TrimSpace(stderr.String()))
+		return formatGitError(err, &stdout, &stderr)
 	}
 	return nil
 }
@@ -212,12 +230,23 @@ func cloneRepo(env map[string]string, repoURL, dest string) error {
 func refreshLocalRepo(env map[string]string, repoDir string) error {
 	var stdout, stderr bytes.Buffer
 	if _, err := core.Exec(env, &stdout, &stderr, "git", "-C", repoDir, "fetch", "--depth", "1", "origin", "main"); err != nil {
-		return fmt.Errorf("%w (%s)", err, strings.TrimSpace(stderr.String()))
+		return formatGitError(err, &stdout, &stderr)
 	}
 	stdout.Reset()
 	stderr.Reset()
 	if _, err := core.Exec(env, &stdout, &stderr, "git", "-C", repoDir, "reset", "--hard", "FETCH_HEAD"); err != nil {
-		return fmt.Errorf("%w (%s)", err, strings.TrimSpace(stderr.String()))
+		return formatGitError(err, &stdout, &stderr)
 	}
 	return nil
+}
+
+func formatGitError(err error, stdout, stderr *bytes.Buffer) error {
+	detail := strings.TrimSpace(stderr.String())
+	if detail == "" {
+		detail = strings.TrimSpace(stdout.String())
+	}
+	if detail == "" {
+		return err
+	}
+	return fmt.Errorf("%w (%s)", err, detail)
 }

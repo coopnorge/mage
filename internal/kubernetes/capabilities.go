@@ -2,7 +2,10 @@ package kubernetes
 
 import (
 	"fmt"
+	"maps"
 	"os"
+	"slices"
+	"strings"
 
 	"github.com/coopnorge/mage/internal/k8sschemas"
 	"gopkg.in/yaml.v3"
@@ -47,11 +50,19 @@ func (c *ClusterCapabilities) ForEnv(env string) ClusterCapability {
 	return c.Baseline
 }
 
-// ParseClusterCapabilities parses YAML bytes into a ClusterCapabilities struct.
+// ParseClusterCapabilities parses and validates YAML bytes into a ClusterCapabilities struct.
 func ParseClusterCapabilities(data []byte) (*ClusterCapabilities, error) {
 	var caps ClusterCapabilities
 	if err := yaml.Unmarshal(data, &caps); err != nil {
 		return nil, fmt.Errorf("parsing cluster capabilities YAML: %w", err)
+	}
+	if strings.TrimSpace(caps.Baseline.KubeVersion) == "" {
+		return nil, fmt.Errorf("cluster capabilities YAML is missing baseline.kubeVersion")
+	}
+	for _, name := range slices.Sorted(maps.Keys(caps.Clusters)) {
+		if strings.TrimSpace(caps.Clusters[name].KubeVersion) == "" {
+			return nil, fmt.Errorf("cluster capabilities YAML: cluster %q is missing kubeVersion", name)
+		}
 	}
 	return &caps, nil
 }

@@ -130,4 +130,48 @@ data:
 		require.NoError(t, err)
 		assert.Contains(t, string(rendered), `hasAllowlist: "false"`)
 	})
+
+	t.Run("fails closed in CI when neither KUBERNETES_SCHEMAS_DIR nor KUBERNETES_SCHEMAS_SKIP is set", func(t *testing.T) {
+		t.Setenv("CI", "true")
+		t.Setenv(k8sschemas.SkipEnv, "")
+		t.Setenv(k8sschemas.DirEnv, "")
+
+		outFile := filepath.Join(t.TempDir(), "rendered.yaml")
+		err := RenderTemplates(HelmChart{
+			path:       chartDir,
+			env:        "management-prod",
+			valueFiles: []string{"values.yaml"},
+		}, outFile, false)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), k8sschemas.DirEnv)
+	})
+
+	t.Run("fails closed when cluster-capabilities.yaml is invalid", func(t *testing.T) {
+		badRoot := t.TempDir()
+		require.NoError(t, os.WriteFile(filepath.Join(badRoot, k8sschemas.CapabilitiesFilename), []byte("{}\n"), 0o600))
+		t.Setenv(k8sschemas.SkipEnv, "false")
+		t.Setenv(k8sschemas.DirEnv, badRoot)
+
+		outFile := filepath.Join(t.TempDir(), "rendered.yaml")
+		err := RenderTemplates(HelmChart{
+			path:       chartDir,
+			env:        "management-prod",
+			valueFiles: []string{"values.yaml"},
+		}, outFile, false)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "missing baseline.kubeVersion")
+	})
+}
+
+func TestParseClusterCapabilitiesValidation(t *testing.T) {
+	_, err := ParseClusterCapabilities([]byte(""))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "missing baseline.kubeVersion")
+
+	_, err = ParseClusterCapabilities([]byte("baseline:\n  kubeVersion: v1.36.6-gke.1146000\nclusters:\n  api-production:\n    kubeVersion: \"\"\n"))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), `cluster "api-production" is missing kubeVersion`)
+
+	_, err = ParseClusterCapabilities([]byte(":\tnot: yaml"))
+	require.Error(t, err)
 }

@@ -204,5 +204,16 @@ spec:
 `), 0o600))
 
 		require.NoError(t, Validate())
+
+		// Unknown spec property must fail kubeconform validation against the local schema.
+		require.NoError(t, os.WriteFile(filepath.Join(".pallet", "gitconfig.yaml"), []byte(`apiVersion: github.coop.no/v1alpha1
+kind: RepositoryConfig
+metadata:
+  name: my-repo
+spec:
+  owner: team-a
+  unexpectedField: true
+`), 0o600))
+		require.Error(t, Validate())
 	})
 }

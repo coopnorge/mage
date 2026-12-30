@@ -3,6 +3,7 @@ package k8sschemas
 import (
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 
@@ -215,4 +216,97 @@ func TestResolveFile(t *testing.T) {
 		assert.False(t, skipped)
 		assert.Contains(t, err.Error(), "is a directory")
 	})
+
+	t.Run("rejects empty and escaping paths", func(t *testing.T) {
+		root := t.TempDir()
+		t.Setenv(SkipEnv, "")
+		t.Setenv(DirEnv, root)
+
+		for _, bad := range []string{"", " ", ".", "../outside", "/etc/passwd"} {
+			_, _, err := ResolveLocation(bad)
+			require.Error(t, err, "ResolveLocation(%q)", bad)
+			assert.Contains(t, err.Error(), "invalid kubernetes schemas relative path")
+
+			_, _, err = ResolveFile(bad)
+			require.Error(t, err, "ResolveFile(%q)", bad)
+			assert.Contains(t, err.Error(), "invalid kubernetes schemas relative path")
+		}
+	})
+}
+
+func runGit(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(),
+		"GIT_AUTHOR_NAME=Test",
+		"GIT_AUTHOR_EMAIL=test@example.com",
+		"GIT_COMMITTER_NAME=Test",
+		"GIT_COMMITTER_EMAIL=test@example.com",
+		"GIT_CONFIG_NOSYSTEM=1",
+		"GIT_CONFIG_GLOBAL=/dev/null",
+	)
+	out, err := cmd.CombinedOutput()
+	require.NoError(t, err, "git %v failed: %s", args, string(out))
+}
+
+func TestDefaultSyncLocalRepo(t *testing.T) {
+	// Set up a local bare git repo with a `main` branch.
+	tmpDir := t.TempDir()
+	remoteDir := filepath.Join(tmpDir, "remote.git")
+	workDir := filepath.Join(tmpDir, "work")
+	require.NoError(t, os.MkdirAll(remoteDir, 0o755))
+	require.NoError(t, os.MkdirAll(workDir, 0o755))
+
+	runGit(t, remoteDir, "init", "--bare", "--initial-branch=main")
+	runGit(t, workDir, "init", "--initial-branch=main")
+	runGit(t, workDir, "remote", "add", "origin", remoteDir)
+
+	require.NoError(t, os.MkdirAll(filepath.Join(workDir, SubdirPallets), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(workDir, SubdirPallets, "v1.json"), []byte("{}\n"), 0o600))
+	runGit(t, workDir, "add", ".")
+	runGit(t, workDir, "commit", "-m", "initial")
+	runGit(t, workDir, "push", "-u", "origin", "main")
+
+	origHTTPS := defaultHTTPSRepoURL
+	origSSH := defaultSSHRepoURL
+	t.Cleanup(func() {
+		defaultHTTPSRepoURL = origHTTPS
+		defaultSSHRepoURL = origSSH
+	})
+
+	// Fallback from failed first URL to second URL succeeds.
+	cacheDir := filepath.Join(tmpDir, "cache", "k8s-schemas")
+	defaultHTTPSRepoURL = filepath.Join(tmpDir, "nonexistent.git")
+	defaultSSHRepoURL = remoteDir
+	require.NoError(t, defaultSyncLocalRepo(cacheDir, SubdirPallets))
+	assert.FileExists(t, filepath.Join(cacheDir, SubdirPallets, "v1.json"))
+
+	// Commit a new file upstream and verify refresh pulls it in.
+	require.NoError(t, os.WriteFile(filepath.Join(workDir, CapabilitiesFilename), []byte("baseline:\n  kubeVersion: v1.36.6-gke.1146000\n"), 0o600))
+	runGit(t, workDir, "add", ".")
+	runGit(t, workDir, "commit", "-m", "add capabilities")
+	runGit(t, workDir, "push", "origin", "main")
+
+	require.NoError(t, defaultSyncLocalRepo(cacheDir, CapabilitiesFilename))
+	assert.FileExists(t, filepath.Join(cacheDir, CapabilitiesFilename))
+
+	// Break remote to simulate offline mode: existing cached path succeeds with warning,
+	// missing required path returns an error.
+	require.NoError(t, os.RemoveAll(remoteDir))
+	require.NoError(t, defaultSyncLocalRepo(cacheDir, CapabilitiesFilename))
+
+	err := defaultSyncLocalRepo(cacheDir, SubdirAPIPlatform)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "failed to refresh cached kubernetes-schemas")
+
+	// When both clone URLs fail, cacheDir is cleaned up.
+	failedCacheDir := filepath.Join(tmpDir, "failed-cache", "k8s-schemas")
+	defaultHTTPSRepoURL = filepath.Join(tmpDir, "missing-https.git")
+	defaultSSHRepoURL = filepath.Join(tmpDir, "missing-ssh.git")
+	err = defaultSyncLocalRepo(failedCacheDir, SubdirPallets)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "failed to clone coopnorge/k8s-schemas")
+	_, statErr := os.Stat(failedCacheDir)
+	assert.True(t, errors.Is(statErr, os.ErrNotExist))
 }
