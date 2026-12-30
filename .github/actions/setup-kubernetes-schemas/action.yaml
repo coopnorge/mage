@@ -49,7 +49,7 @@ runs:
           exit 0
         fi
 
-        if [[ "$EVENT_NAME" == "pull_request" && "$PR_HEAD_REPO" != "$REPOSITORY" ]]; then
+        if [[ ("$EVENT_NAME" == "pull_request" || "$EVENT_NAME" == "pull_request_target") && "$PR_HEAD_REPO" != "$REPOSITORY" ]]; then
           echo "Skipping coopnorge/k8s-schemas checkout for external fork pull request (${PR_HEAD_REPO})"
           echo "KUBERNETES_SCHEMAS_SKIP=true" >> "$GITHUB_ENV"
           echo "checkout=false" >> "$GITHUB_OUTPUT"
@@ -86,8 +86,15 @@ runs:
         AUTH_HEADER=$(printf 'x-access-token:%s' "$SCHEMAS_TOKEN" | base64 | tr -d '\n')
         echo "::add-mask::${AUTH_HEADER}"
 
-        git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${AUTH_HEADER}" \
-          clone --depth 1 --branch main --single-branch \
+        # Ignore global/system git config so prior url.*.insteadOf rewrites
+        # (for example REVIEWBOT_GITHUB_TOKEN in mage.yaml) cannot collide with
+        # the scoped GitHub App token passed via GIT_CONFIG_* env vars.
+        GIT_CONFIG_NOSYSTEM=1 \
+          GIT_CONFIG_GLOBAL=/dev/null \
+          GIT_CONFIG_COUNT=1 \
+          GIT_CONFIG_KEY_0="http.https://github.com/.extraheader" \
+          GIT_CONFIG_VALUE_0="AUTHORIZATION: basic ${AUTH_HEADER}" \
+          git clone --depth 1 --branch main --single-branch \
           https://github.com/coopnorge/k8s-schemas.git "$SCHEMAS_DIR"
 
         rm -rf "${SCHEMAS_DIR}/.git"
