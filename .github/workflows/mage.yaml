@@ -102,6 +102,20 @@ jobs:
       - name: Setup coop-mage
         uses: $/.github/actions/setup-mage
 
+      - name: Set up Go
+        if: ${{ inputs.go-runtime == 'local' }}
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.5" # renovate: datasource=docker depName=docker.io/library/golang
+          cache-dependency-path: "**/go.sum"
+
+      - name: Setup Golangci Lint
+        if: ${{ inputs.go-runtime == 'local' }}
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        with:
+          install-only: true
+          version: v2.16.0 # renovate: datasource=docker depName=golangci/golangci-lint
+
       - name: Install OpenTofu
         if: ${{ inputs.opentofu-version != '' }}
         uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2

@@ -38,7 +38,7 @@ func Build(ctx context.Context) error {
 //
 // For details see [Go.Validate].
 func Validate(ctx context.Context) error {
-	mg.SerialCtxDeps(ctx, golangTargets.ValidateVersion, Go.Validate, PolicyBotConfig.Validate, Pallets.Validate)
+	mg.SerialCtxDeps(ctx, golangTargets.ValidateVersion, Go.Validate, PolicyBotConfig.Validate, RenovateConfig.Validate, Pallets.Validate)
 	return nil
 }
 

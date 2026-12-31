@@ -1,0 +1,8 @@
+on:
+  schedule:
+    - cron: "30 7 * * *"
+
+jobs:
+  renovate:
+    uses: coopnorge/github-workflow-renovate/.github/workflows/renovate.yaml@v0.32.0
+    secrets: inherit
